@@ -1006,4 +1006,44 @@ in
       "vpn.wg0 is a hub, whose hosts peer through its gateway: set its gateway to a host on it."
     ];
   };
+
+  # Policy: a host's reach probe tries each host on each network its routes name, most direct first, but none it
+  # doesn't peer with, and knows which serve iperf3, which listens on its vpns alone.
+  test_reach_probes_the_routes = {
+    expr =
+      let
+        inherit
+          ((o11nLib.mkNixosConfigurations (alter {
+            service.reach = {
+              id = 16;
+              principal.hasPublicKey = false;
+            };
+            role.probed.services = [ "reach" ];
+            host = lib.genAttrs [ "alpha" "beta" "gamma" ] (_: {
+              roles = [ "probed" ];
+            });
+          })).gamma
+          )
+          config
+          ;
+      in
+      {
+        targets = config.environment.etc."o11n/reach-targets".text;
+        iperf3 = lib.mapAttrs (_: interface: lib.elem 5201 interface.allowedTCPPorts) (
+          lib.filterAttrs (_: interface: interface ? allowedTCPPorts) config.networking.firewall.interfaces
+        );
+      };
+    expected = {
+      targets = lib.concatLines [
+        "alpha wg0 fd12:3456:7890:0000::0001 1"
+        "alpha wg1 fd12:3456:7890:0001::0001 1"
+        "beta wg1 fd12:3456:7890:0001::0002 1"
+        "beta wg0 fd12:3456:7890:0000::0002 1"
+      ];
+      iperf3 = {
+        wg0 = true;
+        wg1 = true;
+      };
+    };
+  };
 }

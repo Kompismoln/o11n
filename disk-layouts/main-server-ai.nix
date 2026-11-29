@@ -35,7 +35,7 @@
             };
           };
           luks = {
-            size = "64G";
+            size = "8G";
             label = "disk-main-luks";
             content = {
               type = "luks";

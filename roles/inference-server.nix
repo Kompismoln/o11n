@@ -14,8 +14,10 @@
 
       nix = {
         settings = {
+          # Policy: at 45, before the org's nix-serve hosts (50 and on), which hold what the host builds from too, so
+          # that it doesn't come over a vpn.
           substituters = [
-            "https://cache.nixos-cuda.org"
+            "https://cache.nixos-cuda.org?priority=45"
           ];
           trusted-public-keys = [
             "cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M="

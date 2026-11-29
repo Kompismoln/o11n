@@ -16,6 +16,7 @@ let
   tunnel = "${address}:8080";
   daemon = "${address}:7337";
   evaluator = "${address}:7338";
+  builds = "${address}:7339";
 
   # Policy: gost's plain HTTP tunnel (PHT): requests and responses only, so it passes proxies that
   # carry neither WebSockets nor HTTP/2, as a Claude session's does. The relay handler in
@@ -53,6 +54,10 @@ let
     ];
     text = builtins.readFile ./nix-remote-eval.sh;
   };
+
+  remoteBuild = pkgs.writers.writePython3Bin "nix-remote-build" {
+    flakeIgnore = [ "E501" ];
+  } (builtins.readFile ./nix-remote-build.py);
 
   hardening = {
     CapabilityBoundingSet = "";
@@ -129,6 +134,17 @@ in
           proxy_request_buffering off;
         '';
       };
+      locations."/nix-build/" = {
+        proxyPass = "http://${builds}";
+        extraConfig = ''
+          if ($nix_remote_authorized = 0) {
+            return 401;
+          }
+          proxy_buffering off;
+          gzip off;
+          brotli off;
+        '';
+      };
       locations."/nix-eval/" = lib.mkIf evaluates {
         proxyPass = "http://${evaluator}";
         extraConfig = ''
@@ -182,6 +198,54 @@ in
       StandardOutput = "socket";
       # Fact: anything else on the socket would corrupt the protocol.
       StandardError = "journal";
+      RestrictAddressFamilies = [ "AF_UNIX" ];
+    }
+    // hardening;
+  };
+
+  # Policy: a build runs in nix-remote-builds, as nix-remote, which no connection belongs to, so that a client that
+  # leaves leaves it running; a connection, in nix-remote-build@, starts a build or attaches to one. The builds outlast
+  # a switch, which changes their unit only at its next start.
+  systemd.sockets.nix-remote-build = {
+    wantedBy = [ "sockets.target" ];
+    # Accommodating for switch-to-configuration, as nix-remote's socket does.
+    partOf = [ "nix-remote-tunnel.service" ];
+    listenStreams = [ builds ];
+    socketConfig.Accept = true;
+  };
+
+  systemd.services."nix-remote-build@" = {
+    description = "a remote client's build";
+    environment.HEARTBEAT = "30";
+    serviceConfig = {
+      ExecStart = "${lib.getExe remoteBuild} serve";
+      User = service.name;
+      Group = service.name;
+      StandardInput = "socket";
+      StandardOutput = "socket";
+      StandardError = "journal";
+      StateDirectory = "nix-remote-builds";
+      RestrictAddressFamilies = [ "AF_UNIX" ];
+    }
+    // hardening;
+  };
+
+  systemd.services.nix-remote-builds = {
+    description = "the builds of remote clients";
+    wantedBy = [ "multi-user.target" ];
+    restartIfChanged = false;
+    environment = {
+      NIX_REMOTE = "daemon";
+      HOME = "/var/cache/nix-remote-builds";
+    };
+    path = [ config.nix.package ];
+    serviceConfig = {
+      ExecStart = "${lib.getExe remoteBuild} work";
+      User = service.name;
+      Group = service.name;
+      StateDirectory = "nix-remote-builds";
+      CacheDirectory = "nix-remote-builds";
+      Restart = "always";
       RestrictAddressFamilies = [ "AF_UNIX" ];
     }
     // hardening;

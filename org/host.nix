@@ -51,6 +51,14 @@ in
       ];
       default = "systemd";
     };
+    nvidiaDriver = lib.mkOption {
+      description = "the branch of NVIDIA's driver the host runs if it has an NVIDIA card, of those nixos/nvidia.nix pins";
+      type = lib.types.enum [
+        "595"
+        "615"
+      ];
+      default = "595";
+    };
     hardwareReport = lib.mkOption {
       description = "hardware report method";
       type = lib.types.enum [
@@ -118,6 +126,11 @@ in
         lib.throwIf (router != null && org.host.${router}.router == null)
           "host.${config.name}.behind: ${router} is no router: give it router, or set behind to one that has it."
           router;
+    };
+    builders = lib.mkOption {
+      description = "the hosts the host's nix-daemon hands its builds to, as nix-push, on the most direct vpn it reaches each on";
+      type = lib.types.listOf context.types.host.ref;
+      default = [ ];
     };
     router = lib.mkOption {
       description = "the router the host is, for the hosts behind it, or null";

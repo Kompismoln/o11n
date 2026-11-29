@@ -42,8 +42,8 @@ grants = ["host-web"]
 A host's `gpus` are its facter report's graphics cards, by PCI address and vendor, those with the most monitors attached
 first, as the report has a monitor attached to a card (`org/host.nix`):
 
-- a host with an NVIDIA card runs NVIDIA's driver, its open kernel modules at the version `nixos/nvidia.nix` pins, and
-  not nouveau (`nixos/org/system.nix`)
+- a host with an NVIDIA card runs NVIDIA's driver, its open kernel modules at the version `nixos/nvidia.nix` pins for
+  its `nvidiaDriver`, the branch `"595"` by default or `"615"`, and not nouveau (`nixos/org/system.nix`)
 - on a host with more than one, Hyprland renders on the first, the one the monitors are on, and copies to the others, as
   udev links each at `/dev/dri/o11n-gpu-<index>` for `AQ_DRM_DEVICES` (`nixos/org/hyprland.nix`)
 - where the first is NVIDIA's, Hyprland draws the cursor itself, as NVIDIA's hardware cursor flickers and screen sharing

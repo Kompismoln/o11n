@@ -32,6 +32,36 @@ let
     })
   '';
 
+  # Fact: a nixpkgs pin whose vLLM names what it's built for, the capabilities of its CUDA libraries and its nccl,
+  # and whose nccl names its own package set's.
+  cards = builtins.toFile "nixpkgs-cards.nix" ''
+    args:
+    (import ${toString pkgs.path} args).extend (final: prev: {
+      cudaPackages = prev.cudaPackages // {
+        nccl = final.writeText "nccl-for-''${final.lib.concatStringsSep "+" prev.cudaPackages.flags.cudaCapabilities}" "";
+      };
+      vllm = final.callPackage ({ python313Packages }: python313Packages.vllm) { };
+      python313Packages = prev.python313Packages.overrideScope (_: _: {
+        vllm = final.callPackage (
+          { cudaPackages, gpuTargets ? [ ], writeTextFile, lib }:
+          writeTextFile {
+            name = lib.concatStringsSep "-" [
+              "vllm-for"
+              (lib.concatStringsSep "+" gpuTargets)
+              "with"
+              (lib.concatStringsSep "+" cudaPackages.flags.cudaCapabilities)
+              "and"
+              cudaPackages.nccl.name
+            ];
+            destination = "/bin/vllm";
+            executable = true;
+            text = "";
+          }
+        ) { };
+      });
+    })
+  '';
+
   server =
     attrs:
     {
@@ -46,8 +76,8 @@ let
     }
     // attrs;
 
-  evalWith =
-    report: servers:
+  evalHost =
+    settings:
     evalNixosModule [
       ../../nixos/services/vllm.nix
       {
@@ -60,10 +90,10 @@ let
               address4 = "10.0.0.9";
             };
           };
-          inputs = { inherit pin stub; };
+          inputs = { inherit cards pin stub; };
           org = {
             vpn.wg0.interface = "wg0";
-            service.vllm.hosts.testhost = { inherit report servers; };
+            service.vllm.hosts.testhost = settings;
           };
         };
 
@@ -97,6 +127,13 @@ let
         system.stateVersion = lib.trivial.release;
       }
     ];
+
+  evalWith =
+    report: servers:
+    evalHost {
+      cudaCapabilities = null;
+      inherit report servers;
+    };
 
   eval = evalWith {
     enable = false;
@@ -178,6 +215,23 @@ let
           chatTemplate = template;
         };
       };
+
+  # Fact: a server on a host whose cards are 12.0.
+  cardsCfg = evalHost {
+    cudaCapabilities = [ "12.0" ];
+    report = {
+      enable = false;
+      host = "127.0.0.1";
+      port = 12008;
+    };
+    servers.chat = server {
+      nixpkgs = "cards";
+      port = 8000;
+      model = "Qwen/Qwen3-8B";
+      revision = commit;
+      chatTemplate = template;
+    };
+  };
 
   pinned = import pin { inherit (pkgs.stdenv.hostPlatform) system; };
   inherit (import stub { inherit (pkgs.stdenv.hostPlatform) system; }) vllm;
@@ -355,6 +409,25 @@ in
       harmony = true;
       other = false;
     };
+  };
+
+  # Policy: vLLM's kernels for the host's cards alone, but nccl as for nixpkgs' own capabilities.
+  test_vllm_for_cards = {
+    expr = lib.substring 33 (-1) (
+      lib.head (
+        lib.splitString "/" (
+          lib.removePrefix "${builtins.storeDir}/" cardsCfg.containers.vllm-chat.config.systemd.services.vllm.serviceConfig.ExecStart
+        )
+      )
+    );
+    expected =
+      let
+        capabilities =
+          lib.concatStringsSep "+"
+            (import pkgs.path { inherit (pkgs.stdenv.hostPlatform) system; })
+            .cudaPackages.flags.cudaCapabilities;
+      in
+      "vllm-for-12.0-with-12.0-and-nccl-for-${capabilities}";
   };
 
   test_vllm_container_service = {

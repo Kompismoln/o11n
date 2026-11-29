@@ -14,6 +14,21 @@ done
 token='{"access_token": "token"}'
 realm='{"smtpServer": {"host": "mail.example.com", "password": "**********"}}'
 case $url in
+# Fact: the reach probe asks cache.nixos.org on IPv4 and IPv6, which fails with REACH_NO_IPV6, and downloads from it;
+# curl writes what -w asks for even when it fails.
+*cache.nixos.org/nix-cache-info)
+	if [[ " $* " == *" -6 "* && -n ${REACH_NO_IPV6:-} ]]; then
+		echo "curl: (7) Couldn't connect to server" >&2
+		printf 0.002
+		exit 7
+	fi
+	printf 0.012
+	exit
+	;;
+*cache.nixos.org/nar/*)
+	printf 47500000
+	exit
+	;;
 */protocol/openid-connect/token)
 	printf 'stdin %s\n' "$(cat)" >>"$BATS_TEST_TMPDIR/curl"
 	printf '%s\n%s' "${KEYCLOAK_TOKEN:-$token}" "${KEYCLOAK_TOKEN_CODE:-200}"

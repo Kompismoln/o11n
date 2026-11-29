@@ -85,3 +85,11 @@ share of `/var` (`docs/parts/state.md`).
 A container's journal goes with it. mobilizon logs its warnings and errors alone, to its container's console too
 (`nixos/apps/mobilizon.nix`), which the host keeps as `container@<app>`'s, and the summary lists them by kind;
 `vmTests.mobilizon` has one fail on a request and checks that its error reaches the host and its routine doesn't.
+
+## Probing reach
+
+A host with the `reach` service (`nixos/services/reach.nix`) lets the service in with its ssh-key to run the probe
+`o11n reach` reads (`docs/parts/o11n.md`), with `latency` or `speed` as its argument, and nothing else: no shell, tty or
+forwarding. The probe tries the hosts the host's routes name, which `/etc/o11n/reach-targets` lists, not any an operator
+asks for, pinging as itself, as NixOS's `net.ipv4.ping_group_range` lets every group, without root. The host runs iperf3
+on port 5201, which its firewall opens on its vpns alone, for the probes of the hosts that reach it there.

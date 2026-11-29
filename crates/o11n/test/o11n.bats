@@ -1276,6 +1276,43 @@ test_luks_key_2="luks2-roGxnLozh/+wBGot"
   fails "no host of service-* has the logs service"
 }
 
+@test "reach tells, of each host with the reach service, what its probe reaches, and how fast with --speed" {
+  mock-host testhost
+  o11n host pull-ssh-key host-testhost
+  o11n identity create service-reach
+  o11n secret generate service-reach ssh-key
+  printf '%s\n' "lorem wg0 fd00::2 1" "ipsum wg0 fd00::3 0" >"$BATS_TEST_TMPDIR/reach-targets-testhost.local"
+
+  run o11n reach
+  succeeds
+  [[ $output == *"host-testhost reach lorem wg0 ok: 0.812 ms"* ]]
+  [[ $output == *"host-testhost reach ipsum wg0 ok: 0.812 ms"* ]]
+  [[ $output == *"host-testhost reach internet ipv4 ok: 12.0 ms"* ]]
+  [[ $output == *"host-testhost reach internet ipv6 ok: 12.0 ms"* ]]
+
+  run o11n reach --speed
+  succeeds
+  [[ $output == *"host-testhost reach lorem wg0 ok: 0.812 ms, 940 Mbit/s up, 930 Mbit/s down"* ]]
+  [[ $output == *"host-testhost reach ipsum wg0 ok: 0.812 ms"$'\n'* ]]
+  [[ $output == *"host-testhost reach internet ipv4 ok: 12.0 ms, 380 Mbit/s down"* ]]
+
+  echo "fd00::3" >"$BATS_TEST_TMPDIR/reach-unanswered"
+  run o11n reach
+  succeeds
+  [[ $output == *"host-testhost reach ipsum wg0 skip: no answer from fd00::3, and ipsum has no endpoint"* ]]
+
+  echo "testhost wg1 fd00::1 1" >>"$BATS_TEST_TMPDIR/reach-targets-testhost.local"
+  echo "fd00::1" >>"$BATS_TEST_TMPDIR/reach-unanswered"
+  REACH_NO_IPV6=1 run o11n reach --failed
+  fails "2 of 5 failed"
+  [[ $output == *"host-testhost reach testhost wg1 fail: no answer from fd00::1"* ]]
+  [[ $output == *"host-testhost reach internet ipv6 fail: curl: (7) Couldn't connect to server"* ]]
+  [[ $output != *"lorem"* && $output != *"skip"* ]]
+
+  run o11n reach "service-*"
+  fails "no host of service-* has the reach service"
+}
+
 @test "torrent adds, lists and removes the server's torrents, as the service" {
   mock-host testhost
   o11n host pull-ssh-key host-testhost

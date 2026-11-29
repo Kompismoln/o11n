@@ -103,6 +103,10 @@ its `vpns`.
 
 - A host substitutes from each host with the nix-serve service at each of its `routes` to it, the first at priority 50,
   the next at 51 and so on, so that nix goes on to the next where one doesn't connect (`nixos/org/nix.nix`).
+- A host's nix-daemon hands its builds to each of its `builders`, at the first of its `routes` to it, as nix-push, a
+  trusted user there whose forced command is the store's serve protocol, with the key every host decrypts, and knows the
+  builder's host key at each of those routes; the builder fetches what it can from its own substituters
+  (`nixos/org/nix.nix`).
 - `o11n` dials a host at its `fqdns`, its names on the vpns it's the gateway of, on a mesh, then on another's hub, then
   at its name in each of the org's `namespaces`, and takes the first that answers (`crates/o11n/src/route.rs`);
   `O11N_ROUTES` pins a host to an address instead.

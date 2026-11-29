@@ -95,6 +95,7 @@ in
           src = source (
             fileset.unions [
               ../nixos/services/locksmith.sh
+              ../nixos/services/reach.sh
               ../nixos/services/torrent-server.sh
               ../crates/o11n/test
             ]

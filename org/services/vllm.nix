@@ -90,6 +90,12 @@ let
 in
 {
   options = {
+    cudaCapabilities = lib.mkOption {
+      description = "the CUDA capabilities of the host's cards, which vLLM's kernels are built for alone, or null for each of nixpkgs'";
+      type = lib.types.nullOr (lib.types.listOf lib.types.str);
+      default = null;
+      example = [ "12.0" ];
+    };
     report = {
       enable = lib.mkEnableOption "an HTTP endpoint reporting what each server runs";
       host = lib.mkOption {

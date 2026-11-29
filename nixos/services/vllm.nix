@@ -11,6 +11,7 @@
 let
   settings =
     org.service.vllm.hosts.${host.name} or {
+      cudaCapabilities = null;
       report = {
         enable = false;
         host = "127.0.0.1";
@@ -26,16 +27,53 @@ let
       name: server:
       let
         nixpkgs = if server.nixpkgs == null then pkgs.path else inputs.${server.nixpkgs};
-        serverPkgs = import nixpkgs {
-          inherit (pkgs.stdenv.hostPlatform) system;
-          inherit (hostConfig.nixpkgs) config overlays;
-        };
+        importWith =
+          config:
+          import nixpkgs {
+            inherit (pkgs.stdenv.hostPlatform) system;
+            inherit (hostConfig.nixpkgs) overlays;
+            config = hostConfig.nixpkgs.config // config;
+          };
+        serverPkgs = importWith { };
+
+        # Policy: vLLM's kernels, and FlashInfer's ahead-of-time ones, for the host's cards alone, from the CUDA
+        # libraries of a nixpkgs with their capabilities alone, but its nccl, as cache.nixos-cuda.org has it for
+        # nixpkgs' own; the nixpkgs config's cudaCapabilities would rebuild torch.
+        forCards =
+          capabilities:
+          let
+            cardPkgs = importWith { cudaCapabilities = capabilities; };
+          in
+          serverPkgs.vllm.override (
+            args:
+            let
+              # Fact: nixpkgs' vllm takes python313Packages, and NixOS/nixpkgs#572573's python3Packages.
+              python = if args ? python3Packages then "python3Packages" else "python313Packages";
+            in
+            {
+              ${python} = args.${python}.overrideScope (
+                _: pyPrev:
+                {
+                  vllm = pyPrev.vllm.override {
+                    cudaPackages = cardPkgs.cudaPackages // {
+                      inherit (serverPkgs.cudaPackages) nccl;
+                    };
+                    gpuTargets = capabilities;
+                  };
+                }
+                // lib.optionalAttrs (pyPrev ? flashinfer-jit-cache) {
+                  flashinfer-jit-cache = pyPrev.flashinfer-jit-cache.override { cudaCapabilities = capabilities; };
+                }
+              );
+            }
+          );
       in
       server
       // {
         inherit name nixpkgs;
         pkgs = serverPkgs;
-        package = serverPkgs.vllm;
+        package =
+          if settings.cudaCapabilities == null then serverPkgs.vllm else forCards settings.cudaCapabilities;
       }
     ) settings.servers;
   };

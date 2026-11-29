@@ -276,6 +276,14 @@ Default: the org's `build-hosts` the host is or reaches
 the org's `build-hosts` the host fetches a build from, as o11n tries them: itself, those it reaches without another host
 between, then those through another host's hub, each in the org's order
 
+### `host.<name>.builders`
+
+`org/host.nix` · list of impossible (empty enum)
+
+Default: `[ ]`
+
+the hosts the host's nix-daemon hands its builds to, as nix-push, on the most direct vpn it reaches each on
+
 ### `host.<name>.configurationFile`
 
 `org/host.nix` · absolute path
@@ -464,6 +472,14 @@ networks to configure on host
 Default: `openwrt == null`
 
 whether o11n builds the host's NixOS system, rather than only its keys, vpns and homes
+
+### `host.<name>.nvidiaDriver`
+
+`org/host.nix` · one of "595", "615"
+
+Default: `"595"`
+
+the branch of NVIDIA's driver the host runs if it has an NVIDIA card, of those nixos/nvidia.nix pins
 
 ### `host.<name>.openwrt`
 

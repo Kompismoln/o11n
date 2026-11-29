@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Fact: the reach probe pings an address last, which answers unless reach-unanswered lists it.
+address=${!#}
+if grep -qxF "$address" "$BATS_TEST_TMPDIR/reach-unanswered" 2>/dev/null; then
+	echo "3 packets transmitted, 0 received, 100% packet loss, time 402ms"
+	exit 1
+fi
+echo "3 packets transmitted, 3 received, 0% packet loss, time 402ms"
+echo "rtt min/avg/max/mdev = 0.700/0.812/0.900/0.080 ms"

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Fact: the reach probe asks with -R for the speed down, which is 930 Mbit/s here, and 940 up.
+bits=940000000
+[[ " $* " != *" -R "* ]] || bits=930000000
+echo "{\"end\": {\"sum_received\": {\"bits_per_second\": $bits}}}"

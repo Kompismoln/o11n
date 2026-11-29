@@ -12,6 +12,9 @@
 let
 
   serves = peer: lib.any (service: service.name == "nix-serve") peer.services;
+  pushes = peer: lib.any (service: service.name == "nix-push") peer.services;
+
+  builders = map (name: org.host.${name}) host.builders;
 
   # Policy: a substituter is listed at each name the host reaches it at, the most direct first, so that a vpn that is
   # down leaves the others; all after cache.nixos.org (40), so that public paths don't come over a vpn.
@@ -32,12 +35,57 @@ in
   };
 
   config = {
-    assertions = map (buildHost: {
-      assertion = serves org.host.${buildHost};
-      message = "Build host ${buildHost} needs the nix-serve service, or no host can fetch what it builds.";
-    }) org.build-hosts;
+    assertions =
+      map (buildHost: {
+        assertion = serves org.host.${buildHost};
+        message = "Build host ${buildHost} needs the nix-serve service, or no host can fetch what it builds.";
+      }) org.build-hosts
+      ++ lib.concatMap (builder: [
+        {
+          assertion = pushes builder;
+          message = "host.${host.name}.builders: ${builder.name} has no nix-push service, which ${host.name} builds there as: give it the role that has it.";
+        }
+        {
+          assertion = host.routes.${builder.name} != [ ];
+          message = "host.${host.name}.builders: ${host.name} reaches ${builder.name} on no vpn: give them one.";
+        }
+      ]) builders;
+
+    # Policy: nix-push, a trusted user whose forced command is the store's serve protocol, which a builder that's
+    # handed a build speaks; every host can already decrypt its key.
+    sops.secrets."nix-push/ssh-key" = lib.mkIf (builders != [ ]) {
+      inherit (org.service.nix-push.secrets) sopsFile;
+    };
+
+    programs.ssh.knownHosts = lib.genAttrs' builders (
+      builder:
+      lib.nameValuePair builder.name {
+        hostNames = map (network: network.fqdn) host.routes.${builder.name};
+        publicKeyFile = builder.publicKeys.ssh-key;
+      }
+    );
+
+    # Policy: a build that outgrows RAM is killed rather than swap, which thrashes the host on a big build.
+    systemd.services.nix-daemon.serviceConfig.MemorySwapMax = 0;
 
     nix = {
+      distributedBuilds = builders != [ ];
+      buildMachines = map (builder: {
+        hostName = (lib.head host.routes.${builder.name}).fqdn;
+        protocol = "ssh";
+        sshUser = "nix-push";
+        sshKey = config.sops.secrets."nix-push/ssh-key".path;
+        systems = [ builder.system ];
+        maxJobs = 4;
+        speedFactor = 2;
+        supportedFeatures = [
+          "nixos-test"
+          "benchmark"
+          "big-parallel"
+          "kvm"
+        ];
+      }) builders;
+
       package = lib.mkDefault pkgs.lix;
       registry = {
         # Policy: without the checkout's rev and lastModified, which a build host can't know when it
@@ -69,6 +117,7 @@ in
         ]
         ++ substituters;
         connect-timeout = 5;
+        builders-use-substitutes = lib.mkIf (builders != [ ]) true;
         fallback = true;
         trusted-users = [ "@wheel" ];
         trusted-public-keys = [

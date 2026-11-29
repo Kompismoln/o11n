@@ -12,6 +12,7 @@ mod keys;
 mod logs;
 mod openwrt;
 mod postgresql;
+mod reach;
 mod remote;
 mod route;
 mod secrets;
@@ -99,6 +100,20 @@ enum Command {
         /// How far back: a number and m, h, d or w.
         #[arg(long, default_value = "7d")]
         since: String,
+    },
+    /// Whether each host of the groups, all of them by default, reaches each host on each network its routes name, and
+    /// the internet on IPv4 and IPv6, as the reach service's probe on it says: a line each, ok with the latency, fail
+    /// or skip; the hosts without the service are left out.
+    Reach {
+        #[arg(default_value = "host-*")]
+        groups: Vec<String>,
+        /// Measures the Mbit/s of each too, both ways with iperf3 to a host that has the service, and down from
+        /// cache.nixos.org, one host after another.
+        #[arg(long)]
+        speed: bool,
+        /// Only what fails.
+        #[arg(long)]
+        failed: bool,
     },
     /// The torrents of the host with the torrent-server service, as the service.
     Torrent {
@@ -639,6 +654,7 @@ fn act(org: &Org, command: Command) -> Result<(), Error> {
         Command::State(command) => state(org, command)?,
         Command::Status { groups, list, failed } => org.status(&groups, list, failed)?,
         Command::Logs { groups, since } => org.logs(&groups, &since)?,
+        Command::Reach { groups, speed, failed } => org.reach(&groups, speed, failed)?,
         Command::Torrent { host, action } => org.torrent(host.as_deref(), &action)?,
         command => return query(&org.export, "", command),
     }

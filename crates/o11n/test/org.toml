@@ -70,6 +70,8 @@ grants = [
 
 [service.logs]
 
+[service.reach]
+
 [service.nix-remote]
 
 [service.torrent-server]
@@ -89,7 +91,7 @@ mailbox = false
 [role.testrole]
 
 [role.serving]
-services = ["locksmith", "logs", "nix-remote", "nix-switch", "torrent-server", "media-server"]
+services = ["locksmith", "logs", "nix-remote", "nix-switch", "reach", "torrent-server", "media-server"]
 
 [role.lorem]
 

@@ -38,12 +38,19 @@ in
   };
 
   # Policy: for clients that can't reach the builder themselves, such as an IPv4-only one when the
-  # builder has only IPv6: its daemon and its evaluations. The builder checks their bearer.
+  # builder has only IPv6: its daemon, its builds and its evaluations. The builder checks their bearer.
   services.nginx.virtualHosts.${host.endpoint} = {
     forceSSL = true;
     enableACME = true;
     locations =
-      lib.genAttrs ([ "/nix-daemon/" ] ++ lib.optional (org.repository != { }) "/nix-eval/")
+      lib.genAttrs
+        (
+          [
+            "/nix-daemon/"
+            "/nix-build/"
+          ]
+          ++ lib.optional (org.repository != { }) "/nix-eval/"
+        )
         (_: {
           proxyPass = "https://nix-remote-builder";
           # Fact: the builder's nginx picks its vhost by Host, so it gets the builder's endpoint.

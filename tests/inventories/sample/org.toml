@@ -47,6 +47,7 @@ endpoint = "web.example.com"
 users = ["admin"]
 roles = ["peer", "server", "remote-builder-relay", "archive"]
 vpns = ["wg0"]
+builders = ["gw"]
 system = "x86_64-linux"
 stateVersion = "26.05"
 home.admin.roles = ["cinnamon-office"]

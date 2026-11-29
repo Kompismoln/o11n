@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -14,7 +14,8 @@ use crate::util::{TempDir, exited, log, run};
 const PREFIX: &str = "nix-daemon";
 
 /// Builds on a host with the nix-remote service, through its endpoint on 443: here evaluates, the host builds and
-/// keeps the outputs, and the build logs are shown as they come.
+/// keeps the outputs, and the build logs are shown as they come. A build runs on the host whether or not its
+/// connection lasts, and a dropped one is attached to again where its log left off.
 #[derive(Subcommand)]
 pub enum RemoteCommand {
     /// What the host's store says of itself.
@@ -22,7 +23,7 @@ pub enum RemoteCommand {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         options: Vec<String>,
     },
-    /// Builds the installables, with nix build's options after them.
+    /// Builds the installables, with the options that evaluate them after them; the host builds with --keep-going.
     Build {
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
@@ -226,7 +227,8 @@ impl Tunnel {
         }
     }
 
-    // Policy: after a failure, a store that still answers through the tunnel means the build failed, not the tunnel.
+    // Policy: after a connection drops, a store that answers through the tunnel again means the connection failed, not
+    // the host.
     fn answers(&self) -> bool {
         let Ok(mut info) = Command::new("nix")
             .args(["store", store_info()])
@@ -270,7 +272,8 @@ fn status(command: &mut Command) -> Result<(), Error> {
     exited(command.status().map_err(|e| Error::new(format!("{program}: {e}")))?)
 }
 
-// Policy: what applies only to building, and nix eval refuses, is left out of the options checks are listed with.
+// Policy: what applies only to building, and nix eval refuses, is left out of the options installables are evaluated
+// with.
 fn eval_options(options: &[String]) -> Vec<String> {
     let mut kept = Vec::new();
     let mut options = options.iter();
@@ -317,26 +320,181 @@ fn checks(args: &[String]) -> Result<Vec<String>, Error> {
 }
 
 fn build(builder: &Builder, args: &[String]) -> Result<(), Error> {
+    let drvs = run(
+        Command::new("nix")
+            .args(["path-info", "--derivation"])
+            .args(eval_options(args)),
+        None,
+    )?;
+    let drvs: Vec<&str> = drvs.lines().filter(|line| !line.is_empty()).collect();
+    if drvs.is_empty() {
+        return Err(Error::new("the installables are of no derivation"));
+    }
+    copy(builder, &drvs)?;
+    let names: Vec<&str> = drvs.iter().map(|drv| drv.rsplit('/').next().unwrap_or(drv)).collect();
+    follow(builder, &names)
+}
+
+fn copy(builder: &Builder, drvs: &[&str]) -> Result<(), Error> {
     let temp = TempDir::new()?;
     let tunnel = Tunnel::start(builder, &temp)?;
-    let built = status(
+    let (copied, disconnected) = watched(
         Command::new("nix")
-            .arg("build")
-            .args(["--store", &tunnel.store(), "--eval-store", "auto", "--no-link", "-L"])
-            .args(args),
-    );
-    match built {
-        Ok(()) => log(format!("built on {}", builder.name())),
-        Err(_) if tunnel.answers() => log(format!(
-            "{} still answers, so the build failed and not the tunnel",
-            builder.name()
-        )),
-        Err(_) => {
-            tunnel.show_log();
+            .args(["copy", "--derivation", "--to", &tunnel.store()])
+            .args(drvs),
+    )?;
+    if copied.is_err() {
+        tunnel.show_log();
+        if disconnected && tunnel.answers() {
+            log(format!(
+                "the connection to {}'s daemon dropped, though it still answers: gost's log above says why",
+                builder.name()
+            ));
+        } else {
             builder.diagnose();
         }
     }
-    built
+    copied
+}
+
+// Dependency: nixos/services/nix-remote-build.py says these between the lines of a build's log.
+const SAID: &[u8] = b"nix-remote-build: ";
+
+#[derive(Debug, PartialEq)]
+enum Line<'a> {
+    Run(u64),
+    Running,
+    Exit(i32),
+    Said(&'a str),
+    Log,
+}
+
+fn line(line: &[u8]) -> Line<'_> {
+    let Some(said) = line.strip_prefix(SAID) else {
+        return Line::Log;
+    };
+    let said = std::str::from_utf8(said).unwrap_or("").trim_end();
+    if let Some(run) = said.strip_prefix("run ").and_then(|run| run.parse().ok()) {
+        Line::Run(run)
+    } else if said == "running" {
+        Line::Running
+    } else if let Some(code) = said.strip_prefix("exit ").and_then(|code| code.parse().ok()) {
+        Line::Exit(code)
+    } else {
+        Line::Said(said)
+    }
+}
+
+// Policy: a connection that drops is attached to again, at the run it was of and the byte of its log it had reached,
+// for as long as each time another line of the log comes, as the build goes on on the host meanwhile.
+const ATTEMPTS: u32 = 10;
+
+fn follow(builder: &Builder, drvs: &[&str]) -> Result<(), Error> {
+    let temp = TempDir::new()?;
+    let body = temp.file("drvs", &(drvs.join("\n") + "\n"))?;
+    let mut attached: Option<u64> = None;
+    let mut offset: u64 = 0;
+    let mut failed = 0;
+    loop {
+        let query = attached
+            .map(|run| format!("?run={run}&from={offset}"))
+            .unwrap_or_default();
+        let url = format!("https://{}/nix-build/{query}", builder.name());
+        let mut child = builder
+            .curl(&temp)?
+            .args([
+                "-sS",
+                "-N",
+                "--fail-with-body",
+                "-H",
+                "Content-Type: text/plain",
+                "--data-binary",
+            ])
+            .arg(format!("@{}", body.display()))
+            .arg(&url)
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|e| Error::new(format!("curl: {e}")))?;
+        let mut exit = None;
+        let mut came = false;
+        if let Some(stdout) = child.stdout.take() {
+            let mut reader = BufReader::new(stdout);
+            let mut said = Vec::new();
+            let mut out = std::io::stderr().lock();
+            while reader.read_until(b'\n', &mut said).unwrap_or(0) > 0 {
+                match line(&said) {
+                    Line::Run(run) => attached = attached.or(Some(run)),
+                    Line::Running => {}
+                    Line::Exit(code) => exit = Some(code),
+                    Line::Said(what) => log(what.to_owned()),
+                    Line::Log => {
+                        let _ = out.write_all(&said);
+                        offset += said.len() as u64;
+                        came = true;
+                    }
+                }
+                said.clear();
+            }
+        }
+        let status = child.wait().map_err(|e| Error::new(format!("curl: {e}")))?;
+        match exit {
+            Some(0) => {
+                log(format!("built on {}", builder.name()));
+                return Ok(());
+            }
+            Some(code) => return Err(Error::status(code)),
+            None if status.code() == Some(22) => {
+                return Err(Error::new(format!("{} refused the build", builder.name())));
+            }
+            None => {}
+        }
+        failed = if came { 1 } else { failed + 1 };
+        if failed > ATTEMPTS {
+            builder.diagnose();
+            return Err(Error::new(format!(
+                "the build's connection to {} dropped {ATTEMPTS} times in a row; it may still be running there",
+                builder.name()
+            )));
+        }
+        log(format!(
+            "the build's connection to {} dropped; attaching again{}",
+            builder.name(),
+            attached
+                .map(|run| format!(" to run {run} at byte {offset} of its log"))
+                .unwrap_or_default()
+        ));
+        std::thread::sleep(Duration::from_secs(u64::from(2u32.pow(failed.min(6)))));
+    }
+}
+
+// Fact: what nix says, as Lix does, when the daemon's end of the connection closes.
+const DISCONNECTED: &[u8] = b"daemon disconnected unexpectedly";
+
+// Policy: nix's stderr passes through as it comes, so the build logs show as they did, and is read for whether the
+// daemon's connection dropped.
+fn watched(command: &mut Command) -> Result<(Result<(), Error>, bool), Error> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let mut child = command
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| Error::new(format!("{program}: {e}")))?;
+    let mut disconnected = false;
+    if let Some(stderr) = child.stderr.take() {
+        let mut reader = BufReader::new(stderr);
+        let mut line = Vec::new();
+        let mut out = std::io::stderr().lock();
+        while reader
+            .read_until(b'\n', &mut line)
+            .map_err(|e| Error::new(format!("{program}: {e}")))?
+            > 0
+        {
+            disconnected |= line.windows(DISCONNECTED.len()).any(|window| window == DISCONNECTED);
+            let _ = out.write_all(&line);
+            line.clear();
+        }
+    }
+    let status = child.wait().map_err(|e| Error::new(format!("{program}: {e}")))?;
+    Ok((exited(status), disconnected))
 }
 
 fn info(builder: &Builder, options: &[String]) -> Result<(), Error> {
@@ -414,5 +572,41 @@ pub fn remote(org: &Path, command: RemoteCommand) -> Result<(), Error> {
         RemoteCommand::Build { args } => build(&builder, &args),
         RemoteCommand::Check { args } => build(&builder, &checks(&args)?),
         RemoteCommand::Eval { stage, o11n } => eval(&builder, org, &stage, o11n.as_deref()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shell(script: &str) -> (bool, bool) {
+        let (status, disconnected) = watched(Command::new("sh").args(["-c", script])).unwrap();
+        (status.is_ok(), disconnected)
+    }
+
+    #[test]
+    fn line_tells_what_the_builder_says_from_the_log() {
+        assert_eq!(line(b"nix-remote-build: run 3\n"), Line::Run(3));
+        assert_eq!(line(b"nix-remote-build: running\n"), Line::Running);
+        assert_eq!(line(b"nix-remote-build: exit 100\n"), Line::Exit(100));
+        assert_eq!(
+            line(b"nix-remote-build: the builder restarted, which stopped run 2\n"),
+            Line::Said("the builder restarted, which stopped run 2")
+        );
+        assert_eq!(line(b"vllm> nix-remote-build: run 3\n"), Line::Log);
+        assert_eq!(line(b"building '/nix/store/x.drv'...\n"), Line::Log);
+    }
+
+    #[test]
+    fn watched_tells_a_dropped_daemon_from_a_failed_build() {
+        assert_eq!(
+            shell("echo 'error: Nix daemon disconnected unexpectedly (maybe it crashed?)' >&2; exit 1"),
+            (false, true)
+        );
+        assert_eq!(
+            shell("echo 'error: builder for /nix/store/x.drv failed with exit code 1' >&2; exit 1"),
+            (false, false)
+        );
+        assert_eq!(shell("printf 'no newline at the end' >&2"), (true, false));
     }
 }

@@ -83,6 +83,12 @@ logs)
 	}
 	ssh-add -l >/dev/null && echo "the logs of $fqdn since $2"
 	;;
+reach)
+	ssh-add -l >/dev/null || exit 255
+	TARGETS=$BATS_TEST_TMPDIR/reach-targets-$fqdn PING=ping IPERF_PORT=5201 \
+		INTERNET=https://cache.nixos.org/nix-cache-info DOWNLOAD=https://cache.nixos.org/nar/llvm.nar.zst \
+		bash "$REACH" "$2"
+	;;
 torrent-server)
 	shift
 	ssh-add -l >/dev/null || exit 255

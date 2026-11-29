@@ -209,3 +209,18 @@ code = [
   "nixos/services/media-server.nix",
   "tests/vm/media-server.nix",
 ]
+
+[parts.inference-server]
+stage = "drafted"
+layer = "domain"
+doc = "docs/parts/inference-server.md"
+code = [
+  "nixos/huggingface.nix",
+  "nixos/services/vllm-report.py",
+  "nixos/services/vllm.nix",
+  "org/services/vllm.nix",
+  "overlays/xgrammar.nix",
+  "packages/xgrammar.nix",
+  "roles/inference-server.nix",
+  "tests/nixos/vllm.nix",
+]

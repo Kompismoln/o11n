@@ -188,7 +188,51 @@ in
         "archive/mail" = "service-archive.yaml";
         "domain-sample/tls-cert" = "service-domain-sample.yaml";
         "luks-key" = "host-web.yaml";
+        "nix-push/ssh-key" = "service-nix-push.yaml";
         "wg0-key" = "host-web.yaml";
+      };
+    };
+  };
+
+  # Policy: web hands its builds to gw, as nix-push, on wg0, and knows gw's host key there.
+  test_builders = {
+    expr = onHosts (config: {
+      inherit (config.nix) distributedBuilds;
+      machines = map (machine: {
+        inherit (machine)
+          hostName
+          protocol
+          sshUser
+          systems
+          ;
+        sshKey = baseNameOf machine.sshKey;
+      }) config.nix.buildMachines;
+      knownHosts = lib.mapAttrs (_: known: {
+        inherit (known) hostNames;
+        publicKey = builtins.readFile known.publicKeyFile;
+      }) (lib.filterAttrs (_: known: known.publicKeyFile != null) config.programs.ssh.knownHosts);
+    });
+    expected = {
+      gw = {
+        distributedBuilds = false;
+        machines = [ ];
+        knownHosts = { };
+      };
+      web = {
+        distributedBuilds = true;
+        machines = [
+          {
+            hostName = "gw.sample";
+            protocol = "ssh";
+            sshUser = "nix-push";
+            systems = [ "x86_64-linux" ];
+            sshKey = "ssh-key";
+          }
+        ];
+        knownHosts.gw = {
+          hostNames = [ "gw.sample" ];
+          publicKey = builtins.readFile ./public-keys/host-gw-ssh-key.pub;
+        };
       };
     };
   };
@@ -476,7 +520,7 @@ in
     };
   };
 
-  # Policy: web relays the daemon and evaluations to gw over wg0, with gw's endpoint as Host and as the
+  # Policy: web relays the daemon, builds and evaluations to gw over wg0, with gw's endpoint as Host and as the
   # name its certificate is checked against.
   test_remote_builder_relay = {
     expr = onHosts (
@@ -491,6 +535,7 @@ in
         host = lib.hasInfix "proxy_set_header Host gw.example.com;" location.extraConfig;
         verify = lib.hasInfix "proxy_ssl_name gw.example.com;" location.extraConfig;
         unbuffered = lib.hasInfix "proxy_buffering off;" location.extraConfig;
+        builds = locations."/nix-build/" == location;
         evaluations = locations."/nix-eval/" == location;
       }) location
     );
@@ -502,6 +547,7 @@ in
         host = true;
         verify = true;
         unbuffered = true;
+        builds = true;
         evaluations = true;
       };
     };
