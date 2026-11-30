@@ -172,6 +172,14 @@ let
       allotments = map (allotment: {
         inherit (allotment) id path replicas;
       }) (lib.filter (allotment: allotment.replicas != [ ]) entity.allotments);
+      # Dependency: crates/o11n/src/models.rs writes the details of each, which org/services/vllm.nix reads.
+      models = lib.unique (
+        lib.filter (model: !lib.hasPrefix "/" model) (
+          lib.mapAttrsToList (_: server: server.model) (
+            config.service.vllm.hosts.${entity.name}.servers or { }
+          )
+        )
+      );
       # Dependency: crates/o11n/src/wireguard.rs writes a host's interface on a vpn from it, as wg-quick reads one.
       wireguard = lib.listToAttrs (
         map (

@@ -10,6 +10,7 @@ mod host;
 mod keycloak;
 mod keys;
 mod logs;
+mod models;
 mod openwrt;
 mod postgresql;
 mod reach;
@@ -436,6 +437,9 @@ enum HostCommand {
     /// Writes the host's facts as hosts/<host>/facter.json, as nixos-facter has them on the host, run there as root
     /// by service-nix-switch.
     Facts { id: String },
+    /// Writes, for each Hugging Face model the host's vllm servers serve, the commit the Hub's main is at as
+    /// hosts/<host>/details/models--<org>--<name>/refs/main, and its chat template at that commit beside it.
+    Models { id: String },
 }
 
 #[derive(Debug)]
@@ -625,6 +629,7 @@ fn act(org: &Org, command: Command) -> Result<(), Error> {
             HostCommand::Revoke { id, key, slot } => org.revoke_on_host(&id, &key, slot)?,
             HostCommand::PullSshKey { id } => org.pull_ssh_key(&id)?,
             HostCommand::Facts { id } => org.host_facts(&id)?,
+            HostCommand::Models { id } => org.host_models(&id)?,
         },
         Command::As { id, command } => org.run_as(&id, &command)?,
         Command::Ssh {

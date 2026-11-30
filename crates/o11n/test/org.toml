@@ -80,6 +80,20 @@ grants = [
 vpn = "wg0"
 principal.hasPublicKey = false
 
+[service.vllm]
+
+[service.vllm.hosts.testhost.servers.chat]
+model = "Qwen/Qwen3-8B"
+port = 12009
+
+[service.vllm.hosts.testhost.servers.chat-long]
+model = "Qwen/Qwen3-8B"
+port = 12010
+
+[service.vllm.hosts.testhost.servers.local]
+model = "/nix/store/00000000000000000000000000000000-model"
+port = 12011
+
 [domain."example.com"]
 mailbox = true
 
@@ -91,7 +105,7 @@ mailbox = false
 [role.testrole]
 
 [role.serving]
-services = ["locksmith", "logs", "nix-remote", "nix-switch", "reach", "torrent-server", "media-server"]
+services = ["locksmith", "logs", "nix-remote", "nix-switch", "reach", "torrent-server", "media-server", "vllm"]
 
 [role.lorem]
 

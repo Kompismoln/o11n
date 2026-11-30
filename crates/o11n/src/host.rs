@@ -208,18 +208,24 @@ impl Org {
         Ok(())
     }
 
-    // Policy: a host's facts are staged, so that the org's flake, which reads only what git tracks, has them.
     pub fn write_facts(&self, host: &str, facts: &str) -> Result<String, Error> {
         let relative = format!("hosts/{host}/facter.json");
         crate::util::write(&self.root.join(&relative), facts, false)?;
+        self.stage(&relative)?;
+        Ok(relative)
+    }
+
+    // Policy: what o11n writes for a host's configuration to read is staged, as the org's flake reads only what git
+    // tracks.
+    pub fn stage(&self, relative: &str) -> Result<(), Error> {
         run(
             Command::new("git")
                 .arg("-C")
                 .arg(&self.root)
                 .args(["add", "--intent-to-add"])
-                .arg(&relative),
+                .arg(relative),
             None,
         )?;
-        Ok(relative)
+        Ok(())
     }
 }

@@ -62,6 +62,31 @@ let
     })
   '';
 
+  # Fact: a nixpkgs pin whose vLLM 0.34.0 requires torch but not quack-kernels, which torch's package set has, with
+  # torch-c-dlpack-ext, which vLLM lacks too.
+  quack = builtins.toFile "nixpkgs-quack.nix" ''
+    args:
+    (import ${toString pkgs.path} args).extend (final: _: let
+      module = name: pname: final.writeTextDir "lib/python/site-packages/''${name}" "" // { inherit pname; };
+      torch = module "torch" "torch" // { inherit pythonModule; };
+      quack = module "quack" "quack-kernels";
+      dlpack = module "dlpack" "torch-c-dlpack-ext";
+      pythonModule = {
+        sitePackages = "lib/python/site-packages";
+        pkgs = {
+          quack-kernels = quack;
+          requiredPythonModules = _: [ quack torch dlpack ];
+        };
+      };
+    in {
+      vllm = final.writeShellScriptBin "vllm" "" // {
+        version = "0.34.0";
+        requiredPythonModules = [ torch ];
+      };
+      quackModules = [ quack dlpack ];
+    })
+  '';
+
   server =
     attrs:
     {
@@ -90,7 +115,14 @@ let
               address4 = "10.0.0.9";
             };
           };
-          inputs = { inherit cards pin stub; };
+          inputs = {
+            inherit
+              cards
+              pin
+              quack
+              stub
+              ;
+          };
           org = {
             vpn.wg0.interface = "wg0";
             service.vllm.hosts.testhost = settings;
@@ -157,7 +189,6 @@ let
     };
   };
 
-  # Fact: a server whose chat goes through Harmony.
   harmonyCfg = eval {
     talk = server {
       port = 8006;
@@ -198,7 +229,6 @@ let
     };
   };
 
-  # Fact: a server and a report for the host's vpns.
   servedCfg =
     evalWith
       {
@@ -216,7 +246,6 @@ let
         };
       };
 
-  # Fact: a server on a host whose cards are 12.0.
   cardsCfg = evalHost {
     cudaCapabilities = [ "12.0" ];
     report = {
@@ -226,6 +255,16 @@ let
     };
     servers.chat = server {
       nixpkgs = "cards";
+      port = 8000;
+      model = "Qwen/Qwen3-8B";
+      revision = commit;
+      chatTemplate = template;
+    };
+  };
+
+  quackCfg = eval {
+    chat = server {
+      nixpkgs = "quack";
       port = 8000;
       model = "Qwen/Qwen3-8B";
       revision = commit;
@@ -246,6 +285,7 @@ in
     expected = [
       "container@vllm-chat"
       "container@vllm-local"
+      "vllm-download-chat"
     ];
   };
 
@@ -438,6 +478,63 @@ in
       User = "vllm";
       ExecStart = "${vllm}/bin/vllm serve /srv/models/huggingface/models--Qwen--Qwen3-8B/snapshots/${commit} '--host=127.0.0.1' '--port=8000' '--revision=${commit}' '--chat-template=${template}'";
     };
+  };
+
+  # Policy: a Hub model's commit is downloaded by a unit of its own, which a switch doesn't wait for, and the server's
+  # container waits for its mark; a model in the store has neither.
+  test_vllm_download = {
+    expr =
+      let
+        download = cfg.systemd.services.vllm-download-chat;
+      in
+      {
+        inherit (download) wantedBy onSuccess;
+        inherit (download.serviceConfig) Type User;
+        inherit (download.unitConfig) ConditionPathExists;
+        downloads = lib.all (part: lib.hasInfix part download.script) [
+          "/bin/hf download Qwen/Qwen3-8B"
+          "--revision ${commit}"
+        ];
+        chat = cfg.systemd.services."container@vllm-chat".unitConfig.ConditionPathExists;
+        local = cfg.systemd.services."container@vllm-local".unitConfig ? ConditionPathExists;
+        localDownload = cfg.systemd.services ? vllm-download-local;
+        marks = lib.elem "d '/srv/models/downloaded' 0750 huggingface huggingface - -" cfg.systemd.tmpfiles.rules;
+      };
+    expected = {
+      wantedBy = [ "multi-user.target" ];
+      onSuccess = [ "container@vllm-chat.service" ];
+      Type = "exec";
+      User = "huggingface";
+      ConditionPathExists = "!/srv/models/downloaded/models--Qwen--Qwen3-8B/${commit}";
+      downloads = true;
+      chat = "/srv/models/downloaded/models--Qwen--Qwen3-8B/${commit}";
+      local = false;
+      localDownload = false;
+      marks = true;
+    };
+  };
+
+  # Policy: a vLLM 0.34.0 without quack-kernels gets it, and what of its own vLLM lacks, on the server's PYTHONPATH,
+  # and a vLLM that isn't has none.
+  test_vllm_quack = {
+    expr = {
+      quack = quackCfg.containers.vllm-chat.config.systemd.services.vllm.environment.PYTHONPATH;
+      stub = chat.config.systemd.services.vllm.environment ? PYTHONPATH;
+    };
+    expected = {
+      quack =
+        lib.concatMapStringsSep ":" (module: "${module}/lib/python/site-packages")
+          (import quack { inherit (pkgs.stdenv.hostPlatform) system; }).quackModules;
+      stub = false;
+    };
+  };
+
+  # Policy: the server's PATH has a shell, for the build commands FlashInfer's JIT runs through ninja.
+  test_vllm_sh_on_path = {
+    expr = lib.any (
+      package: package == (import stub { inherit (pkgs.stdenv.hostPlatform) system; }).bash
+    ) chat.config.systemd.services.vllm.path;
+    expected = true;
   };
 
 }

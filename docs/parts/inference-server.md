@@ -2,8 +2,8 @@
 
 A host with the `inference-server` role serves models with vLLM: its role's `vllm` service runs each of the host's
 `service.vllm.hosts.<host>.servers` in a container of its own, on the host's NVIDIA cards, from the models in the
-`huggingface` store's cache, and nothing downloads a model but its operator (`roles/inference-server.nix`,
-`nixos/services/vllm.nix`, `nixos/huggingface.nix`).
+`huggingface` store's cache, which the host downloads each server's model into at the commit the org pins it to
+(`roles/inference-server.nix`, `nixos/services/vllm.nix`, `nixos/huggingface.nix`).
 
 ```toml
 [service.vllm]
@@ -41,18 +41,40 @@ with it as theirs.
 
 - `nixpkgs` names the org's input whose vLLM the server runs, or null for the host's: each server's package set is
   imported from it with the host's nixpkgs config and overlays, so a server moves only when its input does
-- `model` is a Hugging Face model ID, or a path in the Nix store; `revision`, the model's commit in the host's cache,
-  and `chatTemplate`, the template every request goes through, are by default the org's
-  `hosts/<host>/details/models--<org>--<name>/refs/main` and `chat_template.jinja`, which the operator copies from the
-  host's cache once `hf download` has put the model there
+- `model` is a Hugging Face model ID, or a path in the Nix store; `revision`, the model's commit the host downloads and
+  serves, and `chatTemplate`, the template every request goes through, are by default the org's
+  `hosts/<host>/details/models--<org>--<name>/refs/main` and `chat_template.jinja`, which `o11n host models <host>`
+  writes
 - `servedModelNames`, `host`, `port`, `extraArgs`, `environment` and `allowedGPUs` are `vllm serve`'s, but that
   `extraArgs` can't set `--chat-template` or `--trust-request-chat-template`, which fail evaluation, as do a revision
   that isn't a commit and a model or template outside the store.
+
+## The models
+
+`o11n host models <host>` (`crates/o11n/src/models.rs`), on the operator's machine, asks the Hugging Face Hub, at
+`HF_ENDPOINT` and with `HF_TOKEN` if they're set, for the commit each of the host's models' `main` is at, and writes it
+as `refs/main` and the model's `chat_template.jinja` at that commit beside it, in `hosts/<host>/details/`, and stages
+them; the host isn't asked. A model without a `chat_template.jinja` at that commit fails it.
+
+On the host, `vllm-download-<name>` downloads a server's model at its `revision` with `hf download`, as the
+`huggingface` store, unless its mark is there, and leaves a mark of it in `/srv/models/downloaded`, which the server's
+container waits for: until it's there, the container's start is skipped, and the download starts it once it has finished
+(`nixos/services/vllm.nix`). A switch or a boot starts the download and doesn't wait for it, and one that fails is tried
+again every 5 minutes. A server whose `revision` changes is down until its download finishes.
+
+## A server's container
 
 `nixos/services/vllm.nix`: a server's container, `vllm-<name>`, reaches loopback alone, with the host's cards, the cache
 read-only and offline, and a home of its own for vLLM's caches; a server on any address but loopback is served at the
 host's addresses on its vpns. `vllm-report`, with `report.enable`, says what each server runs, from the store paths to
 the arguments (`nixos/services/vllm-report.py`).
+
+vLLM 0.34.0's kernel warmup imports quack on CUDA, for MiniMax-M3's kernels, whatever the model. A vLLM of 0.34.0 or
+later that leaves `quack-kernels` out of its dependencies, as NixOS/nixpkgs#572573's does, gets it on the server's
+`PYTHONPATH` from its own package set, with what of its own vLLM lacks, and isn't rebuilt (`nixos/services/vllm.nix`).
+FlashInfer compiles a kernel it has no ahead-of-time build of when it's first used, as the `xqa` decode kernel for
+Qwen3.8 at `--attention-backend=FLASHINFER`, with nixpkgs' ninja, which runs its commands with the `sh` of `PATH` rather
+than `/bin/sh`, so the server's `PATH` has bash; without it, ninja fails with `posix_spawn: No such file or directory`.
 
 ## Building vLLM
 
@@ -83,6 +105,30 @@ for:
   before the host has them stays on the host, and one its daemon drops, as when a switch changes its `nix.conf`, goes on
   from what it had built when it's started again.
 
+## Before a build
+
+What a new nixpkgs, vLLM, model or card asks of a server, as serving Qwen3.8-27B-NVFP4 with NixOS/nixpkgs#572573's vLLM
+0.34.0 on an RTX 5090 found:
+
+- Build what the server evaluates to, `nix path-info --derivation` of
+  `nixosConfigurations.<host>.config.containers.vllm-<name>.path`, rather than a vLLM picked by hand: #572573's vLLM
+  takes `python3Packages`, Python 3.14 at its nixpkgs, where nixpkgs' own takes `python313Packages`, and a vLLM of the
+  other Python shares none of the server's Python closure, from torch to FlashInfer.
+- `cache.nixos-cuda.org` holds nixpkgs' own builds, so a pull request's nixpkgs builds more than vLLM: at #572573's, the
+  Python 3.14 set's nvidia-cudnn-frontend, flashinfer-python and `flashinfer-jit-cache` for 12.0, about 3300 compiler
+  runs, were built too, and the build took hours.
+- The host's driver has to run the PTX of the server's CUDA: `nvidia-smi`'s CUDA UMD version at least the
+  `cudaPackages.cudaMajorMinorVersion` of the server's nixpkgs, 13.5 at #572573's, where R615.78.08's is 13.4.
+  vllm-flash-attn builds FA2 for `8.0+PTX` alone, which vLLM's `cuda_archs_loose_intersection` picks for any target of
+  8.0 or above, so on a 12.0 card FA2 runs from PTX the driver compiles at start, and a driver of an older CUDA fails it
+  with `cudaErrorUnsupportedPtxVersion`; the rest of vLLM, and FlashInfer, has kernels for the card. On a 12.0 card FA2
+  is vLLM's first attention backend for the decoder, and for the vision encoder of a multimodal model:
+  `--attention-backend=FLASHINFER` and `--mm-encoder-attn-backend=TORCH_SDPA` keep a server off it.
+- A model with linear attention layers, as Qwen3.8's, takes a Mamba cache block for each sequence it decodes, so
+  `--max-num-seqs`, 256 by default, has to fit in what the weights leave: 71 for Qwen3.8-27B-NVFP4 on an RTX 5090 at
+  `--gpu-memory-utilization=0.95` and `--max-model-len=32768`.
+- FlashInfer's autotuning runs out of CUDA memory at start on an RTX 5090 unless `--no-enable-flashinfer-autotune`.
+
 ## Work in progress
 
 - vLLM 0.32.0 with CUDA fails at vllm-flash-attn's FA3 (`hopper/utils.h`: "argument list for class template
@@ -93,7 +139,10 @@ for:
   didn't. NixOS/nixpkgs#572573, a draft, builds it at nixpkgs' 0.34.0: it keeps CUTLASS v4.7.1 and backports two
   flash-attention commits for it, fixes the builds of DeepGEMM and DeepJIT, gives vLLM CUDA_HOME at runtime, and unmarks
   it. Its author served Qwen3.8-27B-NVFP4 with it on a Blackwell card with `cudaCapabilities = [ "12.0" ]`, on NVIDIA's
-  R615 driver; on R595, which `nixos/nvidia.nix` pins, vLLM crashed at start with `cudaErrorUnsupportedPtxVersion`, and
-  FlashInfer's autotuning ran out of CUDA memory at start unless `--no-enable-flashinfer-autotune`.
+  R615 driver; on R595, vLLM crashed at start with `cudaErrorUnsupportedPtxVersion`, as a driver of an older CUDA than
+  the PTX's does ("Before a build"). It leaves `quack-kernels` out of vLLM's dependencies, as only FA4's, which vLLM
+  0.34.0's warmup imports too ("A server's container").
+- No driver `nixos/nvidia.nix` pins runs the PTX of CUDA 13.5, nor does vllm-flash-attn build FA2 for the host's
+  `cudaCapabilities`, either of which would let a server at #572573's nixpkgs run FA2.
 - vLLM and `flashinfer-jit-cache` run a compiler for each of `NIX_BUILD_CORES`, the `cores` of the host that builds
   them, a builder's own for a build handed to it: FlashInfer's sm120 kernels, with 24, outgrew a builder's 64 GB.

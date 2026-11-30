@@ -85,6 +85,12 @@ let
     repo = "/srv/models/huggingface";
   };
 
+  # Policy: a mark a download leaves once all of a model's commit is in the cache, beside the cache rather than in it,
+  # where hf would take it for a repository.
+  downloaded = "/srv/models/downloaded";
+
+  cacheName = model: "models--${builtins.replaceStrings [ "/" ] [ "--" ] model}";
+
   # Accommodating for openai-harmony, which a Harmony server's chat goes through: unless TIKTOKEN_ENCODINGS_BASE names a
   # directory of them, it downloads tiktoken's encodings, which a container that reaches loopback alone can't. The
   # hashes are tiktoken's own (tiktoken_ext/openai_public.py), which harmony checks the files against. Only a Harmony
@@ -106,7 +112,10 @@ let
         }
     );
 
+  # Accommodating for nixpkgs' ninja, which FlashInfer compiles a kernel it has no ahead-of-time build of with at
+  # runtime: it runs its commands with the `sh` of PATH rather than /bin/sh.
   servicePath = serverPkgs: [
+    serverPkgs.bash
     serverPkgs.which
     serverPkgs.gcc
     serverPkgs.cudaPackages.cudatoolkit
@@ -129,9 +138,32 @@ let
     if isLocal serverCfg.model then
       serverCfg.model
     else
-      "${huggingface.repo}/models--${
-        builtins.replaceStrings [ "/" ] [ "--" ] serverCfg.model
-      }/snapshots/${toString serverCfg.revision}";
+      "${huggingface.repo}/${cacheName serverCfg.model}/snapshots/${toString serverCfg.revision}";
+
+  # Accommodating for vLLM 0.34.0, whose kernel warmup imports quack, for MiniMax-M3's kernels, on CUDA whatever the
+  # model, where nixpkgs' vLLM leaves quack-kernels out: the server's Python gets it, and what of its own it needs that
+  # vLLM lacks, from torch's package set, which vLLM's is, rather than with a rebuild of vLLM.
+  missingPython =
+    serverCfg:
+    let
+      modules = serverCfg.package.requiredPythonModules or [ ];
+      torch = lib.findFirst (module: (module.pname or "") == "torch") null modules;
+      python = torch.pythonModule.pkgs;
+    in
+    if
+      lib.versionAtLeast (lib.getVersion serverCfg.package) "0.34"
+      && torch != null
+      && python ? quack-kernels
+      && !lib.any (module: (module.pname or "") == "quack-kernels") modules
+    then
+      {
+        inherit (torch.pythonModule) sitePackages;
+        modules = lib.filter (module: !lib.elem module modules) (
+          python.requiredPythonModules [ python.quack-kernels ]
+        );
+      }
+    else
+      null;
 
   # Fact: the options a server's extraArgs set, as vLLM reads them: `--a_b=c` sets `--a-b`.
   extraOptions =
@@ -149,7 +181,18 @@ let
   servers = lib.mapAttrs (_: serverCfg: rec {
     container = "vllm-${serverCfg.name}";
 
+    download =
+      if isLocal serverCfg.model then
+        null
+      else
+        {
+          unit = "vllm-download-${serverCfg.name}";
+          mark = "${downloaded}/${cacheName serverCfg.model}/${toString serverCfg.revision}";
+        };
+
     encodings = lib.optional serverCfg.harmony (tiktokenEncodings serverCfg.pkgs);
+
+    python = missingPython serverCfg;
 
     argv = [
       (lib.getExe' serverCfg.package "vllm")
@@ -179,6 +222,9 @@ let
       VLLM_USE_FLASHINFER_SAMPLER = "0";
     }
     // lib.optionalAttrs (encodings != [ ]) { TIKTOKEN_ENCODINGS_BASE = "${lib.head encodings}"; }
+    // lib.optionalAttrs (python != null) {
+      PYTHONPATH = lib.makeSearchPath python.sitePackages python.modules;
+    }
     // serverCfg.environment;
 
     # Policy: everything the server runs from the store: its path changes when any of it does,
@@ -188,7 +234,7 @@ let
     runtime = serverCfg.pkgs.writeTextFile {
       name = "vllm-runtime";
       text = lib.concatMapStrings (p: "${p}\n") (
-        [ serverCfg.package ] ++ encodings ++ servicePath serverCfg.pkgs
+        [ serverCfg.package ] ++ encodings ++ (python.modules or [ ]) ++ servicePath serverCfg.pkgs
       );
     };
 
@@ -308,11 +354,15 @@ in
       ]) cfg.servers
     );
 
-    systemd.tmpfiles.rules = lib.optionals hasHome (
-      lib.mapAttrsToList (
-        server: _: "d '${serverHome server}' 0750 ${cfg.user} ${hostUser.group} - -"
-      ) cfg.servers
-    );
+    systemd.tmpfiles.rules =
+      lib.optionals hasHome (
+        lib.mapAttrsToList (
+          server: _: "d '${serverHome server}' 0750 ${cfg.user} ${hostUser.group} - -"
+        ) cfg.servers
+      )
+      ++ lib.optional (lib.any (server: server.download != null) (
+        lib.attrValues servers
+      )) "d '${downloaded}' 0750 huggingface huggingface - -";
 
     environment.systemPackages = [ vllmReport ];
 
@@ -327,6 +377,49 @@ in
             KillMode = "mixed";
             IPAddressAllow = "localhost";
             IPAddressDeny = "any";
+          };
+          # Policy: a server whose model isn't all in the cache yet is skipped, and its download starts it once it is.
+          unitConfig = lib.optionalAttrs (servers.${server}.download != null) {
+            ConditionPathExists = servers.${server}.download.mark;
+          };
+        }
+      ) cfg.servers
+      // lib.concatMapAttrs (
+        server: serverCfg:
+        let
+          inherit (servers.${server}) download;
+        in
+        lib.optionalAttrs (download != null) {
+          ${download.unit} = {
+            description = "Download of vLLM-${server}'s model";
+            wants = [ "network-online.target" ];
+            after = [ "network-online.target" ];
+            wantedBy = [ "multi-user.target" ];
+            onSuccess = [ "container@${servers.${server}.container}.service" ];
+            startLimitIntervalSec = 0;
+            unitConfig.ConditionPathExists = "!${download.mark}";
+
+            environment = {
+              HF_HOME = huggingface.home;
+              HF_HUB_CACHE = huggingface.repo;
+              HF_HUB_DISABLE_PROGRESS_BARS = "1";
+            };
+
+            # Policy: started rather than run to its end by a switch or a boot, which tens of GB would hold up.
+            serviceConfig = {
+              Type = "exec";
+              User = "huggingface";
+              Group = "huggingface";
+              Restart = "on-failure";
+              RestartSec = "5min";
+            };
+
+            script = ''
+              ${lib.getExe' pkgs.python3Packages.huggingface-hub "hf"} download ${lib.escapeShellArg serverCfg.model} \
+                --revision ${lib.escapeShellArg serverCfg.revision}
+              mkdir -p ${lib.escapeShellArg (dirOf download.mark)}
+              touch ${lib.escapeShellArg download.mark}
+            '';
           };
         }
       ) cfg.servers
