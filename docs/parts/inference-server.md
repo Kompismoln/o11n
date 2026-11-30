@@ -75,6 +75,9 @@ later that leaves `quack-kernels` out of its dependencies, as NixOS/nixpkgs#5725
 FlashInfer compiles a kernel it has no ahead-of-time build of when it's first used, as the `xqa` decode kernel for
 Qwen3.8 at `--attention-backend=FLASHINFER`, with nixpkgs' ninja, which runs its commands with the `sh` of `PATH` rather
 than `/bin/sh`, so the server's `PATH` has bash; without it, ninja fails with `posix_spawn: No such file or directory`.
+It links what it compiles from lib64 and lib64/stubs under its `CUDA_HOME`, where nixpkgs' `cudatoolkit` has lib and
+lib/stubs alone, so the server's `FLASHINFER_EXTRA_LDFLAGS` adds those; without them, ld fails with
+`cannot find -lcudart` and `-lcuda`.
 
 ## Building vLLM
 
@@ -125,8 +128,17 @@ What a new nixpkgs, vLLM, model or card asks of a server, as serving Qwen3.8-27B
   is vLLM's first attention backend for the decoder, and for the vision encoder of a multimodal model:
   `--attention-backend=FLASHINFER` and `--mm-encoder-attn-backend=TORCH_SDPA` keep a server off it.
 - A model with linear attention layers, as Qwen3.8's, takes a Mamba cache block for each sequence it decodes, so
-  `--max-num-seqs`, 256 by default, has to fit in what the weights leave: 71 for Qwen3.8-27B-NVFP4 on an RTX 5090 at
-  `--gpu-memory-utilization=0.95` and `--max-model-len=32768`.
+  `--max-num-seqs`, 256 by default, has to fit in what the weights leave.
+- vLLM's engine holds about 3.5 GiB, its CUDA context and what loads into it, before it measures the card's free memory
+  at start, and counts it as another process's: on an RTX 5090 with nothing else on it, 27.91 of 31.44 GiB are free
+  then. `--gpu-memory-utilization`, 0.92 by default, above that share, 0.888, fails at start ("less than desired GPU
+  memory utilization"), and up to it leaves the KV cache nothing once warmup has run ("No available memory for the cache
+  blocks"), as it plans for memory the engine already holds.
+- What's left after warmup is the KV cache's, which `--kv-cache-memory` sets in bytes: Qwen3.8-27B-NVFP4 at
+  `--max-num-seqs=4` took 24.27 GiB for its weights and non-torch memory, 1.73 GiB for its peak activation and 0.17 GiB
+  for CUDA graphs, which leaves 1.6 GiB, `--kv-cache-memory=1715515904`, with `--gpu-memory-utilization=0.88` to pass
+  the check at start. That holds 17472 tokens, where one request of 32768 takes 2.49 GiB, so `--max-model-len=16384`. A
+  smaller `--max-num-batched-tokens` lowers the peak activation, which a longer `--max-model-len` would need.
 - FlashInfer's autotuning runs out of CUDA memory at start on an RTX 5090 unless `--no-enable-flashinfer-autotune`.
 
 ## Work in progress

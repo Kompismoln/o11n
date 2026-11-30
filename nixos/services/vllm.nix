@@ -220,6 +220,10 @@ let
       CUDA_VISIBLE_DEVICES = lib.concatMapStringsSep "," toString serverCfg.allowedGPUs;
       CUDA_HOME = "${serverCfg.pkgs.cudaPackages.cudatoolkit}";
       VLLM_USE_FLASHINFER_SAMPLER = "0";
+      # Accommodating for FlashInfer's JIT, which links with -L$cuda_home/lib64 and lib64/stubs, where nixpkgs'
+      # cudatoolkit has lib and lib/stubs alone; $cuda_home is a variable of the ninja file it writes, the CUDA_HOME it
+      # reads, which vLLM's wrapper may set over this one.
+      FLASHINFER_EXTRA_LDFLAGS = "-L$cuda_home/lib -L$cuda_home/lib/stubs";
     }
     // lib.optionalAttrs (encodings != [ ]) { TIKTOKEN_ENCODINGS_BASE = "${lib.head encodings}"; }
     // lib.optionalAttrs (python != null) {

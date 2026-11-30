@@ -470,6 +470,12 @@ in
       "vllm-for-12.0-with-12.0-and-nccl-for-${capabilities}";
   };
 
+  # Policy: FlashInfer's JIT links from the lib and lib/stubs of whatever CUDA_HOME it reads, as ninja expands them.
+  test_vllm_flashinfer_ldflags = {
+    expr = chat.config.systemd.services.vllm.environment.FLASHINFER_EXTRA_LDFLAGS;
+    expected = "-L$cuda_home/lib -L$cuda_home/lib/stubs";
+  };
+
   test_vllm_container_service = {
     expr = {
       inherit (chat.config.systemd.services.vllm.serviceConfig) User ExecStart;
