@@ -134,11 +134,21 @@ What a new nixpkgs, vLLM, model or card asks of a server, as serving Qwen3.8-27B
   then. `--gpu-memory-utilization`, 0.92 by default, above that share, 0.888, fails at start ("less than desired GPU
   memory utilization"), and up to it leaves the KV cache nothing once warmup has run ("No available memory for the cache
   blocks"), as it plans for memory the engine already holds.
-- What's left after warmup is the KV cache's, which `--kv-cache-memory` sets in bytes: Qwen3.8-27B-NVFP4 at
-  `--max-num-seqs=4` took 24.27 GiB for its weights and non-torch memory, 1.73 GiB for its peak activation and 0.17 GiB
-  for CUDA graphs, which leaves 1.6 GiB, `--kv-cache-memory=1715515904`, with `--gpu-memory-utilization=0.88` to pass
-  the check at start. That holds 17472 tokens, where one request of 32768 takes 2.49 GiB, so `--max-model-len=16384`. A
-  smaller `--max-num-batched-tokens` lowers the peak activation, which a longer `--max-model-len` would need.
+- What's left after warmup is the KV cache's, which `--kv-cache-memory` sets in bytes, skipping vLLM's memory profiling
+  but not the check at start: Qwen3.8-27B-NVFP4 at `--max-num-seqs=4` took 24.27 GiB for its weights and non-torch
+  memory, 1.73 GiB for its peak activation and 0.17 GiB for CUDA graphs, which leaves 1.6 GiB,
+  `--kv-cache-memory=1715515904`, with `--gpu-memory-utilization=0.88` to pass the check at start. In the model's bf16,
+  that holds 17472 tokens, about 96 KiB each.
+- `--kv-cache-dtype=fp8` halves a token's share: the same 1.6 GiB holds 34952 tokens, about 48 KiB each. FlashInfer's
+  `nvfp4` KV cache takes a 10.0 card.
+- With the KV cache's size set, `nvidia-smi` tells what's left of the card. With `--language-model-only`, which leaves
+  the vision tower out, and `--max-num-seqs=2`, 2055 MiB were free after start, and 1793 MiB once a 25034-token prompt
+  had run, the first of which takes 262 MiB more. `--kv-cache-memory=3058696192`, 2917 MiB, about 62k tokens, leaves 493
+  MiB free after it, and a prompt of about 58k tokens leaves as much, so `--max-model-len=61440`. A smaller
+  `--max-num-batched-tokens` lowers the peak activation, which a longer `--max-model-len` would need.
+- `--enable-prefix-caching` keeps the state of a linear attention layer at block boundaries alone (vLLM's
+  `mamba_cache_mode`, `align`): the second of two of the same 25034-token prompt reused all but about 1000 of its
+  tokens.
 - FlashInfer's autotuning runs out of CUDA memory at start on an RTX 5090 unless `--no-enable-flashinfer-autotune`.
 
 ## Work in progress

@@ -43,8 +43,8 @@ case $url in
 	printf '%s\n200' "${KEYCLOAK_REALM:-$realm}"
 	exit
 	;;
-# Fact: the Hub answers a model's main with its commit, HF_MAIN, and a file at a commit with it, as huggingface.co does,
-# or with HF_NO_TEMPLATE a 404 that --fail-with-body writes the body of.
+# Fact: the Hub answers a model's main with its commit, HF_MAIN, and a file at a commit with it, as huggingface.co does
+# once --location follows its 307, or with HF_NO_TEMPLATE a 404 that --fail-with-body writes the body of.
 */api/models/*/revision/main)
 	printf '{"sha": "%s"}' "${HF_MAIN:-0123456789abcdef0123456789abcdef01234567}"
 	exit
@@ -54,6 +54,10 @@ case $url in
 		printf 'Entry not found'
 		echo "curl: (22) The requested URL returned error: 404" >&2
 		exit 22
+	fi
+	if [[ " $* " != *" --location "* ]]; then
+		printf 'Temporary Redirect. Redirecting to /api/resolve-cache/models/%s' "${url#*/resolve/}"
+		exit
 	fi
 	printf '{# %s #}\n' "${url#*/resolve/}"
 	exit

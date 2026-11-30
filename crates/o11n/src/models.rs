@@ -38,7 +38,9 @@ impl Hub {
 
     fn get(&self, path: &str) -> Result<String, Error> {
         let mut curl: Command = curl();
-        curl.arg("--fail-with-body");
+        // Fact: the Hub answers a file at a commit with a 307 to its resolve cache, whose body --fail-with-body takes
+        // for the file.
+        curl.args(["--fail-with-body", "--location"]);
         if let Some(headers) = &self.headers {
             curl.arg("-H").arg(format!("@{}", headers.display()));
         }
