@@ -27,11 +27,20 @@ models = [
 
 - Open WebUI reaches a server over the first of the chat's host's vpns that the server's host is on, at the server
   host's address there, which a server on any address but loopback is served at; a server that isn't, or one on a host
-  the chat's shares no vpn with, or one that isn't there, fails evaluation.
+  the chat's shares no vpn with, or one that isn't there, fails evaluation (`lib/vllm-models.nix`, which an editor's
+  models go through too, `docs/parts/assistant.md`).
 - It offers a server's model, or the first of its `servedModelNames` when those don't have it, as vLLM answers to those
   alone, and lists it without asking the server, so that a server that's down leaves the others' listed.
 - Each user may chat with each model, and Open WebUI asks no Ollama.
 - A server takes the context its `--max-model-len` allows: a chat that outgrows it fails with what vLLM says.
+
+## Web search
+
+With `webSearch = true`, Open WebUI searches the web with DuckDuckGo (`ENABLE_WEB_SEARCH`, `WEB_SEARCH_ENGINE`), through
+nixpkgs' `ddgs`, with no key: each user turns it on for a chat, in the chat's integrations, as the realm's users may
+(`USER_PERMISSIONS_FEATURES_WEB_SEARCH`, true by default). The chat's host asks DuckDuckGo and fetches the results'
+pages itself, and Open WebUI gives the model what of them its embedding model ranks closest to the query. Without it,
+the default, no chat searches.
 
 ## Login
 

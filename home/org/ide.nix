@@ -7,6 +7,7 @@
 
 {
   imports = [
+    ./codecompanion.nix
     ./neovim.nix
   ];
 

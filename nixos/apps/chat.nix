@@ -26,40 +26,13 @@ let
   guardTable = "o11n-${app.name}-open-webui";
   secretKey = "${app.name}/secret-key";
 
-  loopback =
-    address:
-    lib.elem address [
-      "127.0.0.1"
-      "::1"
-      "localhost"
-    ];
-
-  # Policy: a server is reached over the first of the chat's host's vpns that its host is on, at its address there,
-  # which nixos/services/vllm.nix serves it at.
-  models = map (
-    model:
-    let
-      server = org.service.vllm.hosts.${model.host}.servers.${model.server} or null;
-      vpn = lib.findFirst (vpn: org.vpn.${vpn}.members ? ${model.host}) null host.vpns;
-      member = org.vpn.${vpn}.members.${model.host};
-    in
-    {
-      inherit (model) host;
-      name = model.server;
-      inherit server vpn;
-      url =
-        if member.address != null then
-          "http://[${member.address}]:${toString server.port}/v1"
-        else
-          "http://${member.address4}:${toString server.port}/v1";
-      # Fact: vLLM answers to its served model names alone when it has any, and to its model otherwise.
-      id =
-        if server.servedModelNames == [ ] || lib.elem server.model server.servedModelNames then
-          server.model
-        else
-          lib.head server.servedModelNames;
-    }
-  ) app.models;
+  served = import ../../lib/vllm-models.nix { inherit lib org; } {
+    subject = "app.${app.name} offers";
+    host = host.name;
+    inherit (host) vpns;
+    inherit (app) models;
+  };
+  inherit (served) models;
 
   gateConfig = pkgs.writeText "${app.name}-gate.json" (
     builtins.toJSON {
@@ -102,20 +75,7 @@ in
       message = "app.${app.name} offers no model: name the vLLM servers it offers as models under [app.${app.name}].";
     }
   ]
-  ++ lib.concatMap (model: [
-    {
-      assertion = model.server != null;
-      message = "app.${app.name} offers ${model.host}'s ${model.name}, which is no server of service.vllm.hosts.${model.host}: name one of its servers.";
-    }
-    {
-      assertion = model.server == null || model.vpn != null;
-      message = "app.${app.name} offers ${model.host}'s ${model.name}, but ${host.name} shares no vpn with ${model.host}: add one of ${model.host}'s vpns to [host.${host.name}] vpns.";
-    }
-    {
-      assertion = model.server == null || !loopback model.server.host;
-      message = "app.${app.name} offers ${model.host}'s ${model.name}, which serves loopback alone: set host = \"::\" under [service.vllm.hosts.${model.host}.servers.${model.name}].";
-    }
-  ]) models;
+  ++ served.assertions;
 
   o11n.unfree = [ "open-webui" ];
 
@@ -233,7 +193,7 @@ in
       # without asking them anything.
       JWT_EXPIRES_IN = "1d";
       ENABLE_OLLAMA_API = "False";
-      OPENAI_API_BASE_URLS = lib.concatMapStringsSep ";" (model: model.url) models;
+      OPENAI_API_BASE_URLS = lib.concatMapStringsSep ";" (model: "${model.url}/v1") models;
       OPENAI_API_KEYS = lib.concatMapStringsSep ";" (_: "") models;
       # Fact: with model_ids, Open WebUI lists a connection's models without asking its server, so a server that's down
       # leaves the others' listed.
@@ -250,6 +210,8 @@ in
       );
       BYPASS_MODEL_ACCESS_CONTROL = "True";
       DEFAULT_MODELS = (lib.head models).id;
+      ENABLE_WEB_SEARCH = lib.boolToString app.webSearch;
+      WEB_SEARCH_ENGINE = "duckduckgo";
     };
   };
 

@@ -198,7 +198,13 @@ code = ["nixos/apps/photos.nix", "org/apps/photos.nix", "tests/vm/photos.nix"]
 stage = "drafted"
 layer = "domain"
 doc = "docs/parts/chat.md"
-code = ["nixos/apps/chat.nix", "org/apps/chat.nix", "tests/nixos/chat.nix"]
+code = ["lib/vllm-models.nix", "nixos/apps/chat.nix", "org/apps/chat.nix", "tests/nixos/chat.nix"]
+
+[parts.assistant]
+stage = "drafted"
+layer = "ux"
+doc = "docs/parts/assistant.md"
+code = ["home/org/codecompanion.nix", "tests/nixos/codecompanion.nix"]
 
 [parts.torrent]
 stage = "drafted"

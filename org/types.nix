@@ -168,6 +168,8 @@ entities
       };
     };
 
+  model.module = lib.types.submodule ./model.nix;
+
   router.module =
     host:
     lib.types.submoduleWith {

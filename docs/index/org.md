@@ -435,6 +435,15 @@ Default: `"‹name›"`
 
 host the home is on
 
+### `host.<name>.home.<name>.models`
+
+`org/home.nix` · list of (submodule)
+
+Default: `[ ]`
+
+the org's vLLM servers the home's editor chats with, in its order, the first its default, each by its host and its name
+there
+
 ### `host.<name>.home.<name>.name`
 
 `org/home.nix` · string
@@ -1107,6 +1116,24 @@ id
 Default: `toString int`
 
 id as string
+
+### `<model>`
+
+`org/model.nix`
+
+had by `app.<chat>.models.*`, `host.<name>.home.<name>.models.*`
+
+### `<model>.host`
+
+`org/model.nix` · string
+
+the host of the server, under service.vllm.hosts
+
+### `<model>.server`
+
+`org/model.nix` · string
+
+the server's name, under service.vllm.hosts.<host>.servers
 
 ### `<principal>`
 

@@ -4,15 +4,9 @@ Written by `o11n-dev index` from the options of an org that are declared in the 
 them, each by its place in `org.toml`, or, for a module that is in several places, once as a type, `<file>`, by its
 place in that.
 
-## Types
+## Options
 
-### `<chat>`
-
-`org/apps/chat.nix`
-
-had by `app.<chat>`, `app.<chat>.models.*`
-
-### `<chat>.admins`
+### `app.<chat>.admins`
 
 `org/apps/chat.nix` · list of string
 
@@ -20,19 +14,13 @@ Default: `[ ]`
 
 the Keycloak usernames that are Open WebUI's admins; any other user of the realm is a user
 
-### `<chat>.host`
-
-`org/apps/chat.nix` · string
-
-the host of the server, under service.vllm.hosts
-
-### `<chat>.keycloak`
+### `app.<chat>.keycloak`
 
 `org/apps/chat.nix` · impossible (empty enum)
 
 the keycloak app the chat's users log in with, through its gate
 
-### `<chat>.models`
+### `app.<chat>.models`
 
 `org/apps/chat.nix` · list of (submodule)
 
@@ -40,14 +28,16 @@ Default: `[ ]`
 
 the org's vLLM servers the chat offers, in its order, each by its host and its name there
 
-### `<chat>.realm`
+### `app.<chat>.realm`
 
 `org/apps/chat.nix` · string
 
 the keycloak realm of the gate's client, whose every user may chat
 
-### `<chat>.server`
+### `app.<chat>.webSearch`
 
-`org/apps/chat.nix` · string
+`org/apps/chat.nix` · boolean
 
-the server's name, under service.vllm.hosts.<host>.servers
+Default: `false`
+
+whether a user may have a chat search the web with DuckDuckGo, which they turn on for each chat

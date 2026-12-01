@@ -21,21 +21,13 @@
     };
     models = lib.mkOption {
       description = "the org's vLLM servers the chat offers, in its order, each by its host and its name there";
-      type = lib.types.listOf (
-        lib.types.submodule {
-          options = {
-            host = lib.mkOption {
-              description = "the host of the server, under service.vllm.hosts";
-              type = lib.types.str;
-            };
-            server = lib.mkOption {
-              description = "the server's name, under service.vllm.hosts.<host>.servers";
-              type = lib.types.str;
-            };
-          };
-        }
-      );
+      type = lib.types.listOf context.types.model.module;
       default = [ ];
+    };
+    webSearch = lib.mkOption {
+      description = "whether a user may have a chat search the web with DuckDuckGo, which they turn on for each chat";
+      type = lib.types.bool;
+      default = false;
     };
     client = lib.mkOption {
       description = "the gate's client, which the keycloak app keeps in the realm, as Keycloak's admin API represents it";

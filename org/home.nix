@@ -27,6 +27,11 @@
       description = "roles the home has";
       type = with lib.types; listOf str;
     };
+    models = lib.mkOption {
+      description = "the org's vLLM servers the home's editor chats with, in its order, the first its default, each by its host and its name there";
+      type = lib.types.listOf context.types.model.module;
+      default = [ ];
+    };
     hostname = lib.mkOption {
       description = "host the home is on";
       type = lib.types.str;

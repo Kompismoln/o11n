@@ -1,0 +1,38 @@
+# Assistant
+
+A home's `models` are the org's vLLM servers (`docs/parts/inference-server.md`) its editor chats with: with any, a home
+whose roles take `home/org/ide.nix`, as `cli-devstation`'s do, has CodeCompanion in its Neovim, for a chat beside the
+code, edits of a selection and the command line (`home/org/codecompanion.nix`, `org/home.nix`).
+
+```toml
+[host.pelle.home]
+alice.roles = ["cli-devstation"]
+alice.models = [
+  { host = "gpu", server = "qwen38-27b" },
+  { host = "pelle", server = "qwen3-8b" },
+]
+```
+
+## Models
+
+`models` names the servers in its order, each by its host and its name under `service.vllm.hosts.<host>.servers`, as a
+chat's do (`docs/parts/chat.md`, "Models"):
+
+- The editor reaches a server over the first of the home's host's vpns that the server's host is on, the home's own
+  host's included, at its address there; a server that serves loopback alone, one on a host the home's shares no vpn
+  with, or one that isn't there, fails evaluation (`lib/vllm-models.nix`).
+- Each is an adapter of CodeCompanion's `openai_compatible` named `<host>-<server>`, which asks for the name vLLM
+  answers to and lists it without asking the server; CodeCompanion's own adapters, for hosted models, aren't offered.
+- The first is the adapter of each of CodeCompanion's interactions, its chat, its inline edits, its command line and
+  what it runs in the background; another is picked in the chat.
+- A model's thinking, which vLLM's reasoning parser streams apart, as `--reasoning-parser` has it, shows as the answer's
+  reasoning. A server without one streams it within the answer.
+- CodeCompanion's tools, and their descriptions, go with each request of a chat that uses them: a server's
+  `--max-model-len` has to hold them, and with tools a server needs `--enable-auto-tool-choice` and a
+  `--tool-call-parser`.
+
+## Web search
+
+CodeCompanion's `web_search` tool searches DuckDuckGo, with no key, from the home's host, and its `fetch_webpage` tool
+reads a page with `markitdown`, which the home has; a chat uses them as it's given them, with `@{web_search}` and
+`@{fetch_webpage}`.

@@ -12,6 +12,7 @@ let
     ssl = true;
     run-on-hosts = [ "web" ];
     admins = [ "alice" ];
+    webSearch = false;
     models = [
       {
         host = "gpu";
@@ -386,4 +387,28 @@ in
       "app.ai offers no model: name the vLLM servers it offers as models under [app.ai]."
     ];
   };
+
+  # Policy: a chat searches the web only where the org lets it, with DuckDuckGo, and a user turns it on for each chat.
+  test_chat_searches_the_web_where_let =
+    let
+      search = cfg: {
+        inherit (cfg.services.open-webui.environment) ENABLE_WEB_SEARCH WEB_SEARCH_ENGINE;
+      };
+    in
+    {
+      expr = {
+        off = search cfg;
+        on = search (eval (app // { webSearch = true; }));
+      };
+      expected = {
+        off = {
+          ENABLE_WEB_SEARCH = "false";
+          WEB_SEARCH_ENGINE = "duckduckgo";
+        };
+        on = {
+          ENABLE_WEB_SEARCH = "true";
+          WEB_SEARCH_ENGINE = "duckduckgo";
+        };
+      };
+    };
 }
