@@ -13,6 +13,7 @@ let
     run-on-hosts = [ "web" ];
     admins = [ "alice" ];
     webSearch = false;
+    search = null;
     models = [
       {
         host = "gpu";
@@ -47,6 +48,10 @@ let
         kind = "keycloak";
         url = "https://auth.example.com";
       };
+    };
+    service.searxng.hosts.gpu = {
+      host = "::";
+      port = 12020;
     };
     service.vllm.hosts = {
       gpu.servers.big = {
@@ -388,27 +393,60 @@ in
     ];
   };
 
-  # Policy: a chat searches the web only where the org lets it, with DuckDuckGo, and a user turns it on for each chat.
+  # Policy: a chat searches the web only where the org lets it, with DuckDuckGo or the SearXNG it names, and a user turns
+  # it on for each chat.
   test_chat_searches_the_web_where_let =
     let
       search = cfg: {
-        inherit (cfg.services.open-webui.environment) ENABLE_WEB_SEARCH WEB_SEARCH_ENGINE;
+        inherit (cfg.services.open-webui.environment)
+          ENABLE_WEB_SEARCH
+          WEB_SEARCH_ENGINE
+          AIOHTTP_CLIENT_ALLOW_REDIRECTS
+          ;
+        SEARXNG_QUERY_URL = cfg.services.open-webui.environment.SEARXNG_QUERY_URL or null;
       };
+      searching = eval (
+        app
+        // {
+          webSearch = true;
+          search = "gpu";
+        }
+      );
     in
     {
       expr = {
         off = search cfg;
         on = search (eval (app // { webSearch = true; }));
+        searxng = search searching;
+        failed = failed searching;
       };
       expected = {
         off = {
           ENABLE_WEB_SEARCH = "false";
           WEB_SEARCH_ENGINE = "duckduckgo";
+          AIOHTTP_CLIENT_ALLOW_REDIRECTS = "false";
+          SEARXNG_QUERY_URL = null;
         };
         on = {
           ENABLE_WEB_SEARCH = "true";
           WEB_SEARCH_ENGINE = "duckduckgo";
+          AIOHTTP_CLIENT_ALLOW_REDIRECTS = "true";
+          SEARXNG_QUERY_URL = null;
         };
+        searxng = {
+          ENABLE_WEB_SEARCH = "true";
+          WEB_SEARCH_ENGINE = "searxng";
+          AIOHTTP_CLIENT_ALLOW_REDIRECTS = "true";
+          SEARXNG_QUERY_URL = "http://[fd00:0:0:1::14]:12020/search";
+        };
+        failed = [ ];
       };
     };
+
+  test_chat_searches_with_searxng_only_where_it_searches = {
+    expr = failed (eval (app // { search = "gpu"; }));
+    expected = [
+      "app.ai searches with gpu, but no chat searches the web: set webSearch = true under [app.ai]."
+    ];
+  };
 }

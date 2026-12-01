@@ -34,6 +34,13 @@ let
   };
   inherit (served) models;
 
+  searxng = import ../../lib/searxng.nix { inherit lib org; } {
+    subject = "app.${app.name} searches with";
+    host = host.name;
+    inherit (host) vpns;
+    inherit (app) search;
+  };
+
   gateConfig = pkgs.writeText "${app.name}-gate.json" (
     builtins.toJSON {
       listen = "[${address}]:${toString gatePort}";
@@ -75,7 +82,12 @@ in
       message = "app.${app.name} offers no model: name the vLLM servers it offers as models under [app.${app.name}].";
     }
   ]
-  ++ served.assertions;
+  ++ lib.optional (app.search != null) {
+    assertion = app.webSearch;
+    message = "app.${app.name} searches with ${app.search}, but no chat searches the web: set webSearch = true under [app.${app.name}].";
+  }
+  ++ served.assertions
+  ++ searxng.assertions;
 
   o11n.unfree = [ "open-webui" ];
 
@@ -211,7 +223,13 @@ in
       BYPASS_MODEL_ACCESS_CONTROL = "True";
       DEFAULT_MODELS = (lib.head models).id;
       ENABLE_WEB_SEARCH = lib.boolToString app.webSearch;
-      WEB_SEARCH_ENGINE = "duckduckgo";
+      WEB_SEARCH_ENGINE = if app.search == null then "duckduckgo" else "searxng";
+      # Fact: Open WebUI checks the address of each connection it makes for a page, a redirect's included, but follows
+      # no redirect unless told to, for everything it fetches.
+      AIOHTTP_CLIENT_ALLOW_REDIRECTS = lib.boolToString app.webSearch;
+    }
+    // lib.optionalAttrs (app.search != null) {
+      SEARXNG_QUERY_URL = "${searxng.url}/search";
     };
   };
 
