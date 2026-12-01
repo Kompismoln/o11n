@@ -30,6 +30,10 @@ pub struct Config {
     pub login_flow: bool,
     #[serde(default)]
     pub apple_profile: Option<AppleProfile>,
+    #[serde(default)]
+    pub owntracks: Option<String>,
+    #[serde(default)]
+    pub overland: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -60,11 +64,18 @@ const RETRY_SECONDS: u64 = 30;
 // Policy: a bound on what anyone can make the gate hold before they log in.
 const MAX_UNAUTHENTICATED: usize = 1000;
 
+#[derive(Clone, Copy)]
+enum Setup {
+    OwnTracks,
+    Overland,
+}
+
 #[derive(Clone)]
 struct Identity {
     user: String,
     email: Option<String>,
     name: Option<String>,
+    device: Option<String>,
 }
 
 // Policy: a session lasts as long as the issuer's: its tokens are renewed as they expire, and it ends as the issuer
@@ -179,6 +190,8 @@ impl Gate {
             ("GET", "/devices") => self.devices(request, now),
             ("POST", "/devices/revoke") => self.revoke(request, now),
             ("GET", "/apple.mobileconfig") if self.config.apple_profile.is_some() => self.apple_profile(request, now),
+            ("GET", "/owntracks") => self.setup(request, now, Setup::OwnTracks),
+            ("GET", "/overland") => self.setup(request, now, Setup::Overland),
             _ => Response::text(404, "Not found."),
         }
     }
@@ -248,15 +261,23 @@ impl Gate {
         }
     }
 
+    // Policy: a device's password is a bearer token too, as Overland sends it: it names its device alone.
     fn device(&self, request: &Request) -> Option<Identity> {
-        let credentials = request.header("authorization")?.strip_prefix("Basic ")?;
-        let decoded = String::from_utf8(STANDARD.decode(credentials.trim()).ok()?).ok()?;
-        let (user, password) = decoded.split_once(':')?;
+        let authorization = request.header("authorization")?;
         let state = self.state.lock().unwrap();
-        state.devices.find(user, password).map(|device| Identity {
+        let device = if let Some(token) = authorization.strip_prefix("Bearer ") {
+            state.devices.find(None, token.trim())
+        } else {
+            let credentials = authorization.strip_prefix("Basic ")?;
+            let decoded = String::from_utf8(STANDARD.decode(credentials.trim()).ok()?).ok()?;
+            let (user, password) = decoded.split_once(':')?;
+            state.devices.find(Some(user), password)
+        }?;
+        Some(Identity {
             user: device.user.clone(),
             email: device.email.clone(),
             name: device.name.clone(),
+            device: Some(device.id.clone()),
         })
     }
 
@@ -314,6 +335,9 @@ impl Gate {
         }
         if let Some(name) = &identity.name {
             response = response.with("X-Name", &header_value(name));
+        }
+        if let Some(device) = &identity.device {
+            response = response.with("X-Device", device);
         }
         response
     }
@@ -439,6 +463,7 @@ impl Gate {
             user: claims["preferred_username"].as_str().unwrap_or(sub).to_string(),
             email: claims["email"].as_str().map(str::to_string),
             name: claims["name"].as_str().map(str::to_string),
+            device: None,
         };
         let id = self.random();
         let mut session = Session {
@@ -529,14 +554,24 @@ impl Gate {
             );
             rows
         });
-        let apple = if self.config.apple_profile.is_some() {
-            format!(
-                "<p><a href=\"{}/apple.mobileconfig\">Set up an iPhone, iPad or Mac</a></p>\n",
-                escape(&self.config.prefix)
-            )
-        } else {
-            String::new()
-        };
+        let mut setups = String::new();
+        for (configured, page, what) in [
+            (
+                self.config.apple_profile.is_some(),
+                "apple.mobileconfig",
+                "an iPhone, iPad or Mac",
+            ),
+            (self.config.owntracks.is_some(), "owntracks", "OwnTracks"),
+            (self.config.overland.is_some(), "overland", "Overland"),
+        ] {
+            if configured {
+                let _ = writeln!(
+                    setups,
+                    "<p><a href=\"{}/{page}\">Set up {what}</a></p>",
+                    escape(&self.config.prefix)
+                );
+            }
+        }
         let list = if rows.is_empty() {
             "<p>No device has a password.</p>".to_string()
         } else {
@@ -546,7 +581,7 @@ impl Gate {
             200,
             "Devices",
             &format!(
-                "<h1>Devices of {}</h1>\n{list}\n{apple}<p><a href=\"{}/logout\">Log out</a></p>",
+                "<h1>Devices of {}</h1>\n{list}\n{setups}<p><a href=\"{}/logout\">Log out</a></p>",
                 escape(&identity.user),
                 escape(&self.config.prefix)
             ),
@@ -656,6 +691,57 @@ impl Gate {
                 &format!("attachment; filename=\"{hostname}.mobileconfig\""),
             )
             .body(plist.as_bytes())
+    }
+
+    // Fact: OwnTracks takes its configuration from an owntracks:///config link, as base64 of its JSON, and Overland
+    // from an overland://setup link; both send a page's link on to the app.
+    fn setup(&self, request: &Request, now: u64, setup: Setup) -> Response {
+        let path = match setup {
+            Setup::OwnTracks => &self.config.owntracks,
+            Setup::Overland => &self.config.overland,
+        };
+        let Some(path) = path else {
+            return Response::text(404, "Not found.");
+        };
+        let Some(identity) = self.session(request, now) else {
+            return Response::redirect(&self.login_location(&request.path));
+        };
+        let (app, link) = match setup {
+            Setup::OwnTracks => ("OwnTracks", "owntracks:///config"),
+            Setup::Overland => ("Overland", "overland://setup"),
+        };
+        let password = match self.mint(&identity, app, now) {
+            Ok(password) => password,
+            Err(response) => return response,
+        };
+        let url = format!("{}{path}", self.config.url);
+        let link = match setup {
+            Setup::OwnTracks => {
+                let configuration = json!({
+                    "_type": "configuration",
+                    "mode": 3,
+                    "url": url,
+                    "auth": true,
+                    "username": identity.user,
+                    "password": password,
+                });
+                format!(
+                    "{link}?{}",
+                    query(&[("inline", &STANDARD.encode(configuration.to_string()))])
+                )
+            }
+            Setup::Overland => format!("{link}?{}", query(&[("url", &url), ("token", &password)])),
+        };
+        Response::html(
+            200,
+            app,
+            &format!(
+                "<h1>{app}</h1>\n<p><a href=\"{}\">Set up {app} on this phone</a>, with a password of its own, which \
+                 <a href=\"{}/devices\">Devices</a> revokes.</p>",
+                escape(&link),
+                escape(&self.config.prefix)
+            ),
+        )
     }
 
     fn uuid(&self) -> String {

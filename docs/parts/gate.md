@@ -16,7 +16,13 @@ copies one (`crates/gate`). It runs as `gate <config.json>`, a process for each 
   "state": "/var/lib/calendar/gate",
   "per-user": ["/dav", "/remote.php/dav"],
   "login-flow": true,
+<<<<<<< signed
   "apple-profile": { "caldav": "/dav/{user}/" }
+=======
+  "apple-profile": { "caldav": "/dav/{user}/" },
+  "owntracks": "/owntracks",
+  "overland": "/overland"
+>>>>>>> @stamp
 }
 ```
 
@@ -30,9 +36,16 @@ copies one (`crates/gate`). It runs as `gate <config.json>`, a process for each 
 
 `<prefix>/check` is nginx's `auth_request`, with `X-Original-URI` the request's:
 
+<<<<<<< signed
 - a request with the gate's cookie of a session, or a device's password as Basic authentication, is the user's, and is
   answered 200, with `X-User`, the user's Keycloak username, and `X-Email` and `X-Name` as the realm has them, `X-Name`
   percent-encoded as UTF-8 beyond printable ASCII and at `%`, as a header carries ASCII alone
+=======
+- a request with the gate's cookie of a session, or a device's password as Basic authentication with its user's name or
+  as a bearer token, is the user's, and is answered 200, with `X-User`, the user's Keycloak username, and `X-Email` and
+  `X-Name` as the realm has them, `X-Name` percent-encoded as UTF-8 beyond printable ASCII and at `%`, as a header
+  carries ASCII alone, and, for a device's password, `X-Device`, the device's id
+>>>>>>> @stamp
 - one under a prefix of `per-user` is the user's only at or below `<prefix>/<user>`, decoded and with its `..` taken
   out, or at the prefix itself, and is answered 403 otherwise
 - any other is answered 401, with a challenge for Basic authentication unless it's a browser's, which has
@@ -72,6 +85,13 @@ made; it lasts until it's revoked at `<prefix>/devices`, which lists the user's,
   gate, and DAVx5 takes its DAV at `<url>/remote.php/dav`. A flow lasts 20 minutes.
 - With `apple-profile`, `<prefix>/apple.mobileconfig` is a configuration profile of a new password, with a CalDAV
   account at `caldav` and a CardDAV one at `carddav`, `{user}` the user's name, which an iPhone, iPad or Mac installs.
+<<<<<<< signed
+=======
+- With `owntracks`, `<prefix>/owntracks` is a page that links to `owntracks:///config`, with `inline` the base64 of a
+  configuration of OwnTracks' HTTP mode, which posts to `<url><owntracks>` with the user's name and a new password as
+  Basic authentication; with `overland`, `<prefix>/overland` one that links to `overland://setup`, which has Overland
+  post to `<url><overland>` with a new password as a bearer token. `<prefix>/devices` links to each that's set.
+>>>>>>> @stamp
 - A POST to the gate's pages from another site's page is refused, by its `Origin` and `Sec-Fetch-Site`.
 - The gate holds 1000 logins and flows begun at most, and refuses more: that its pages are asked no more than that is
   the app's server's to see to.
@@ -82,5 +102,11 @@ made; it lasts until it's revoked at `<prefix>/devices`, which lists the user's,
 
 `build-gate` builds the gate, whose tests run each flow against an issuer of their own, which signs with
 `crates/gate/src/testdata/issuer.pk8`, a throwaway key: a login, its refusals and its callback asked again, a session
+<<<<<<< signed
 renewed and ended with the realm's, the paths of `per-user`, a device by the login flow and by a profile, a revoked
 device, back-channel logout and logout, and that sessions end and devices last across a restart.
+=======
+renewed and ended with the realm's, the paths of `per-user`, a device by the login flow, by a profile and by OwnTracks'
+and Overland's links, a revoked device, back-channel logout and logout, and that sessions end and devices last across a
+restart.
+>>>>>>> @stamp

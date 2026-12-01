@@ -568,6 +568,85 @@ fn keeps_device_passwords_across_restarts_until_revoked() {
     assert_eq!(h.check("/dav/", &[("Authorization", &authorization)]).status, 401);
 }
 
+fn link_in(page: &str) -> String {
+    page.split("href=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .replace("&amp;", "&")
+}
+
+fn params(link: &str) -> HashMap<String, String> {
+    form_urlencoded::parse(link.split_once('?').unwrap().1.as_bytes())
+        .into_owned()
+        .collect()
+}
+
+#[test]
+fn sets_up_owntracks_and_overland_with_passwords_of_their_own() {
+    let h = Harness::with("setup", |config| {
+        config.owntracks = Some("/owntracks".to_string());
+        config.overland = Some("/overland".to_string());
+    });
+    let cookie = h.login("alice");
+
+    let link = link_in(&body(
+        &h.send(&with_cookie(Request::new("GET", "/auth/owntracks"), &cookie)),
+    ));
+    assert!(link.starts_with("owntracks:///config?"), "{link}");
+    let mut configuration: Value = serde_json::from_slice(&STANDARD.decode(&params(&link)["inline"]).unwrap()).unwrap();
+    let password = configuration["password"].take().as_str().unwrap().to_string();
+    assert_eq!(
+        configuration,
+        json!({
+            "_type": "configuration",
+            "mode": 3,
+            "url": "https://calendar.example.com/owntracks",
+            "auth": true,
+            "username": "alice",
+            "password": null,
+        })
+    );
+    let owntracks = h.check("/owntracks", &[("Authorization", &basic("alice", &password))]);
+    assert_eq!(owntracks.status, 200);
+    assert_eq!(owntracks.header("x-user"), Some("alice"));
+    let device = owntracks.header("x-device").unwrap();
+
+    let link = link_in(&body(
+        &h.send(&with_cookie(Request::new("GET", "/auth/overland"), &cookie)),
+    ));
+    assert!(link.starts_with("overland://setup?"), "{link}");
+    let params = params(&link);
+    assert_eq!(params["url"], "https://calendar.example.com/overland");
+    let overland = h.check(
+        "/overland",
+        &[("Authorization", &format!("Bearer {}", params["token"]))],
+    );
+    assert_eq!(overland.status, 200);
+    assert_eq!(overland.header("x-user"), Some("alice"));
+    assert_ne!(overland.header("x-device"), Some(device));
+    assert_eq!(h.check("/overland", &[("Authorization", "Bearer guessed")]).status, 401);
+
+    assert_eq!(h.check("/", &[("Cookie", &cookie)]).header("x-device"), None);
+    let devices = body(&h.send(&with_cookie(Request::new("GET", "/auth/devices"), &cookie)));
+    for shown in [
+        "OwnTracks <small>",
+        "Overland <small>",
+        "href=\"/auth/owntracks\"",
+        "href=\"/auth/overland\"",
+    ] {
+        assert!(devices.contains(shown), "{shown}");
+    }
+    assert_eq!(
+        Harness::new("no-setup")
+            .send(&with_cookie(Request::new("GET", "/auth/owntracks"), &cookie))
+            .status,
+        404
+    );
+}
+
 #[test]
 fn hands_an_apple_device_a_profile_with_its_own_password() {
     let h = Harness::with("apple", |config| {

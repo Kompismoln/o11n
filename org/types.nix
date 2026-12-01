@@ -52,6 +52,7 @@ let
     drive = ./apps/drive.nix;
     jitsi = ./apps/jitsi.nix;
     keycloak = ./apps/keycloak.nix;
+    location = ./apps/location.nix;
     mail = ./apps/mail.nix;
     mobilizon = ./apps/mobilizon.nix;
     photos = ./apps/photos.nix;
