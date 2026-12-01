@@ -14,12 +14,17 @@
     # Dependency: nixos/apps/<kind>.nix reads these keys.
     keys =
       lib.optionalAttrs (lib.elem config.kind [
+        "chat"
         "django"
         "drive"
       ]) { secret-key = "passphrase"; }
       // lib.optionalAttrs (config.kind == "keycloak") { admin-client-secret = "passphrase"; }
       // lib.optionalAttrs (
-        config.kind == "photos" || config.kind == "drive" && config.keycloak != null
+        lib.elem config.kind [
+          "chat"
+          "photos"
+        ]
+        || config.kind == "drive" && config.keycloak != null
       ) { oidc-secret = "passphrase"; }
       //
         lib.optionalAttrs

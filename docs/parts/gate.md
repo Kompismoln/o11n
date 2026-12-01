@@ -3,7 +3,8 @@
 The gate is a login with a Keycloak realm in front of an app that has none of its own: nginx asks it of each request,
 with `auth_request`, and passes the user it names on to the app. A browser logs in with the realm, and a device, which
 can't, with a password of its own that the gate hands it once its user has logged in, so that no one makes, types or
-copies one (`crates/gate`). It runs as `gate <config.json>`, a process for each app, which no app has yet.
+copies one (`crates/gate`). It runs as `gate <config.json>`, a process for each app, as a chat app's does
+(`docs/parts/chat.md`).
 
 ```json
 {
@@ -30,7 +31,8 @@ copies one (`crates/gate`). It runs as `gate <config.json>`, a process for each 
 `<prefix>/check` is nginx's `auth_request`, with `X-Original-URI` the request's:
 
 - a request with the gate's cookie of a session, or a device's password as Basic authentication, is the user's, and is
-  answered 200, with `X-User`, the user's Keycloak username, and `X-Email` and `X-Name` as the realm has them
+  answered 200, with `X-User`, the user's Keycloak username, and `X-Email` and `X-Name` as the realm has them, `X-Name`
+  percent-encoded as UTF-8 beyond printable ASCII and at `%`, as a header carries ASCII alone
 - one under a prefix of `per-user` is the user's only at or below `<prefix>/<user>`, decoded and with its `..` taken
   out, or at the prefix itself, and is answered 403 otherwise
 - any other is answered 401, with a challenge for Basic authentication unless it's a browser's, which has

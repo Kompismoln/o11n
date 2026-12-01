@@ -1,0 +1,344 @@
+{
+  lib,
+  evalNixosModule,
+}:
+let
+  app = {
+    name = "ai";
+    handle = "app-ai";
+    kind = "chat";
+    endpoint = "ai.example.com";
+    url = "https://ai.example.com";
+    ssl = true;
+    run-on-hosts = [ "web" ];
+    admins = [ "alice" ];
+    models = [
+      {
+        host = "gpu";
+        server = "big";
+      }
+      {
+        host = "laptop";
+        server = "small";
+      }
+    ];
+    principal = {
+      bindAddress = "fd12:3456:7890:1::1";
+      home = "/var/lib/ai";
+    };
+    secrets.sopsFile = ../inventories/mail/enc/app-cloud.yaml;
+    client = {
+      keycloak = "auth";
+      realm = "example";
+      app = "app-ai";
+      secret = {
+        name = "ai/oidc-secret";
+        sopsFile = ../inventories/mail/enc/app-cloud.yaml;
+      };
+      representation.clientId = "ai";
+    };
+  };
+
+  org = {
+    app = {
+      ai = app;
+      auth = {
+        kind = "keycloak";
+        url = "https://auth.example.com";
+      };
+    };
+    service.vllm.hosts = {
+      gpu.servers.big = {
+        model = "example/Big-27B";
+        servedModelNames = [
+          "sha256:0000"
+          "example/Big-27B"
+        ];
+        host = "::";
+        port = 12009;
+      };
+      laptop.servers.small = {
+        model = "example/Small-8B";
+        servedModelNames = [ ];
+        host = "::";
+        port = 12010;
+      };
+      elsewhere.servers.big = {
+        model = "example/Big-27B";
+        servedModelNames = [ ];
+        host = "::";
+        port = 12009;
+      };
+      laptop.servers.local = {
+        model = "example/Local";
+        servedModelNames = [ ];
+        host = "127.0.0.1";
+        port = 12011;
+      };
+    };
+    vpn = {
+      wg0.members = {
+        web = { };
+        gpu = {
+          address = "fd00:0:0:1::14";
+          address4 = "10.0.1.14";
+        };
+      };
+      wg1.members = {
+        web = { };
+        gpu = {
+          address = "fd00:0:0:2::14";
+          address4 = "10.0.2.14";
+        };
+        laptop = {
+          address = null;
+          address4 = "10.0.2.15";
+        };
+      };
+      wg2.members.elsewhere = { };
+    };
+  };
+
+  eval =
+    app:
+    evalNixosModule [
+      ../../nixos/apps/chat.nix
+      {
+        # Duplication: as tests/nixos/keycloak.nix stands in for sops-nix.
+        options.sops = {
+          secrets = lib.mkOption {
+            type = lib.types.attrsOf (
+              lib.types.submodule (
+                { name, ... }:
+                {
+                  freeformType = lib.types.attrsOf lib.types.anything;
+                  options.path = lib.mkOption { default = "/run/secrets/${name}"; };
+                }
+              )
+            );
+            default = { };
+          };
+          templates = lib.mkOption {
+            type = lib.types.attrsOf (
+              lib.types.submodule (
+                { name, ... }:
+                {
+                  freeformType = lib.types.attrsOf lib.types.anything;
+                  options.path = lib.mkOption { default = "/run/secrets/rendered/${name}"; };
+                }
+              )
+            );
+            default = { };
+          };
+          placeholder = lib.mkOption {
+            type = lib.types.attrsOf lib.types.str;
+            default = { };
+          };
+        };
+        config = {
+          _module.args = {
+            inherit app;
+            org = lib.recursiveUpdate org { app.ai = app; };
+            host = {
+              name = "web";
+              vpns = [
+                "wg0"
+                "wg1"
+              ];
+            };
+          };
+          sops.placeholder."ai/secret-key" = "<secret-key>";
+          users.users.ai = {
+            isSystemUser = true;
+            group = "ai";
+            home = "/var/lib/ai";
+          };
+          users.groups.ai = { };
+          system.stateVersion = lib.trivial.release;
+        };
+      }
+    ];
+
+  failed =
+    cfg:
+    map (assertion: assertion.message) (
+      lib.filter (
+        assertion:
+        !assertion.assertion
+        && lib.any (prefix: lib.hasPrefix prefix assertion.message) [
+          "app.ai"
+          "app-ai"
+          "web"
+        ]
+      ) cfg.assertions
+    );
+
+  cfg = eval app;
+  environment = cfg.services.open-webui.environment;
+  vhost = cfg.services.nginx.virtualHosts."ai.example.com";
+  gate = cfg.systemd.services.ai-gate;
+in
+{
+  # Policy: each model is reached on the first vpn its host shares with the chat's, by the name vLLM answers to.
+  test_chat_offers_the_servers = {
+    expr = {
+      inherit (environment)
+        OPENAI_API_BASE_URLS
+        OPENAI_API_KEYS
+        DEFAULT_MODELS
+        ENABLE_OLLAMA_API
+        ;
+      configs = builtins.fromJSON environment.OPENAI_API_CONFIGS;
+      failed = failed cfg;
+    };
+    expected = {
+      OPENAI_API_BASE_URLS = "http://[fd00:0:0:1::14]:12009/v1;http://10.0.2.15:12010/v1";
+      OPENAI_API_KEYS = ";";
+      DEFAULT_MODELS = "example/Big-27B";
+      ENABLE_OLLAMA_API = "False";
+      configs = {
+        "0" = {
+          enable = true;
+          model_ids = [ "example/Big-27B" ];
+        };
+        "1" = {
+          enable = true;
+          model_ids = [ "example/Small-8B" ];
+        };
+      };
+      failed = [ ];
+    };
+  };
+
+  # Policy: Open WebUI takes its user from the gate alone, as nginx passes it, and its settings from its environment.
+  test_chat_trusts_the_gate = {
+    expr = {
+      inherit (environment)
+        WEBUI_AUTH_TRUSTED_EMAIL_HEADER
+        WEBUI_AUTH_TRUSTED_NAME_HEADER
+        WEBUI_AUTH_TRUSTED_ROLE_HEADER
+        WEBUI_AUTH_SIGNOUT_REDIRECT_URL
+        ENABLE_SIGNUP
+        ENABLE_PERSISTENT_CONFIG
+        WEBUI_SESSION_COOKIE_SECURE
+        ;
+      inherit (cfg.services.open-webui) host port environmentFile;
+      root = vhost.locations."/".extraConfig;
+      check = vhost.locations."= /gate/check".extraConfig;
+      roles = cfg.services.nginx.appendHttpConfig;
+    };
+    expected = {
+      WEBUI_AUTH_TRUSTED_EMAIL_HEADER = "X-User";
+      WEBUI_AUTH_TRUSTED_NAME_HEADER = "X-Name";
+      WEBUI_AUTH_TRUSTED_ROLE_HEADER = "X-Role";
+      WEBUI_AUTH_SIGNOUT_REDIRECT_URL = "https://ai.example.com/gate/logout";
+      ENABLE_SIGNUP = "False";
+      ENABLE_PERSISTENT_CONFIG = "False";
+      WEBUI_SESSION_COOKIE_SECURE = "true";
+      host = "fd12:3456:7890:1::1";
+      port = 8080;
+      environmentFile = "/run/secrets/rendered/ai-open-webui.env";
+      root = ''
+        auth_request /gate/check;
+        auth_request_set $gate_user $upstream_http_x_user;
+        auth_request_set $gate_name $upstream_http_x_name;
+        error_page 401 = @gate_login;
+        proxy_set_header X-User $gate_user;
+        proxy_set_header X-Name $gate_name;
+        proxy_set_header X-Role $ai_role;
+        proxy_set_header Authorization "";
+        proxy_buffering off;
+        proxy_read_timeout 600s;
+        client_max_body_size 100M;
+      '';
+      check = ''
+        internal;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Original-URI $request_uri;
+      '';
+      roles = ''
+        map $gate_user $ai_role {
+          default user;
+          "alice" admin;
+        }
+      '';
+    };
+  };
+
+  test_chat_gate_logs_in_with_the_realm = {
+    expr = {
+      config = builtins.fromJSON (
+        builtins.readFile (lib.last (lib.splitString " " gate.serviceConfig.ExecStart))
+      );
+      inherit (gate.serviceConfig) User LoadCredential;
+      key = cfg.sops.templates."ai-open-webui.env".content;
+    };
+    expected = {
+      config = {
+        listen = "[fd12:3456:7890:1::1]:8081";
+        url = "https://ai.example.com";
+        issuer = "https://auth.example.com/realms/example";
+        client = "ai";
+        secret-file = "/run/credentials/ai-gate.service/oidc-secret";
+        state = "/var/lib/ai/gate";
+        prefix = "/gate";
+      };
+      User = "ai";
+      LoadCredential = "oidc-secret:/run/secrets/ai/oidc-secret";
+      key = ''
+        WEBUI_SECRET_KEY=<secret-key>
+      '';
+    };
+  };
+
+  test_chat_offers_what_it_can_reach = {
+    expr = failed (
+      eval (
+        app
+        // {
+          models = [
+            {
+              host = "gpu";
+              server = "none";
+            }
+            {
+              host = "laptop";
+              server = "local";
+            }
+          ];
+        }
+      )
+    );
+    expected = [
+      "app.ai offers gpu's none, which is no server of service.vllm.hosts.gpu: name one of its servers."
+      "app.ai offers laptop's local, which serves loopback alone: set host = \"::\" under [service.vllm.hosts.laptop.servers.local]."
+    ];
+  };
+
+  test_chat_shares_a_vpn_with_each_server = {
+    expr = failed (
+      eval (
+        app
+        // {
+          models = [
+            {
+              host = "elsewhere";
+              server = "big";
+            }
+          ];
+        }
+      )
+    );
+    expected = [
+      "app.ai offers elsewhere's big, but web shares no vpn with elsewhere: add one of elsewhere's vpns to [host.web] vpns."
+    ];
+  };
+
+  test_chat_offers_a_model = {
+    expr = failed (eval (app // { models = [ ]; }));
+    expected = [
+      "app.ai offers no model: name the vLLM servers it offers as models under [app.ai]."
+    ];
+  };
+}

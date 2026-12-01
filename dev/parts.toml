@@ -188,6 +188,12 @@ layer = "domain"
 doc = "docs/parts/photos.md"
 code = ["nixos/apps/photos.nix", "org/apps/photos.nix", "tests/vm/photos.nix"]
 
+[parts.chat]
+stage = "drafted"
+layer = "domain"
+doc = "docs/parts/chat.md"
+code = ["nixos/apps/chat.nix", "org/apps/chat.nix", "tests/nixos/chat.nix"]
+
 [parts.torrent]
 stage = "drafted"
 layer = "domain"

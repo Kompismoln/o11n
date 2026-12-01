@@ -31,8 +31,8 @@ included.
   roles in its scope they aren't for `account`. A client's declared protocol mappers are kept by their name, as
   Keycloak's update of a client leaves them be.
 - A confidential client has a secret, its app's `oidc-secret`, which the keycloak's host decrypts and puts as the
-  client's. A drive's is one, with its `keycloak` and `realm` (`org/apps/drive.nix`), and a photos app's
-  (`org/apps/photos.nix`).
+  client's. A drive's is one, with its `keycloak` and `realm` (`org/apps/drive.nix`), a photos app's
+  (`org/apps/photos.nix`), and a chat app's gate's (`org/apps/chat.nix`).
 
 ## Sessions
 
@@ -40,7 +40,7 @@ An app's session in a browser lasts no longer than the realm's it logged in with
 portal's "Log out", reaches each app session there is, and a realm's session that ends ends each:
 
 - the realm tells an app with a back-channel logout, a drive (`docs/parts/drive.md`), a photos app
-  (`docs/parts/photos.md`) and a gate (`docs/parts/gate.md`), as it ends the user's session
+  (`docs/parts/photos.md`) and a gate (`docs/parts/gate.md`), as a chat app's, as it ends the user's session
 - a drive, a gate and a portal renew their tokens with the realm as they expire, and end their session once it refuses
 - a photos app doesn't: Immich's session lasts until it's logged out of, so it outlives the realm's session it logged in
   with, which ends as it expires without telling it, and the realm's logout reaches it only from that session.

@@ -124,6 +124,18 @@ pub fn query(pairs: &[(&str, &str)]) -> String {
         .finish()
 }
 
+// Fact: a header's value carries ASCII alone.
+pub fn header_value(value: &str) -> String {
+    value.bytes().fold(String::new(), |mut out, byte| {
+        if byte == b' ' || byte.is_ascii_graphic() && byte != b'%' {
+            out.push(byte as char);
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+        out
+    })
+}
+
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().fold(String::new(), |mut out, byte| {
         let _ = write!(out, "{byte:02x}");

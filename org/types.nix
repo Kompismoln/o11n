@@ -47,6 +47,7 @@ let
   ip = lib.mapAttrs (_: regex: lib.types.strMatching "^${regex}$") ipRegexes;
 
   kinds = {
+    chat = ./apps/chat.nix;
     django = ./apps/django.nix;
     drive = ./apps/drive.nix;
     jitsi = ./apps/jitsi.nix;

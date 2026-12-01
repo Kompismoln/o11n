@@ -1,5 +1,5 @@
 use crate::devices::{Device, Devices};
-use crate::http::{Request, Response, escape, query};
+use crate::http::{Request, Response, escape, header_value, query};
 use crate::oidc::{Failure, Issuer, Keys};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -313,7 +313,7 @@ impl Gate {
             response = response.with("X-Email", email);
         }
         if let Some(name) = &identity.name {
-            response = response.with("X-Name", name);
+            response = response.with("X-Name", &header_value(name));
         }
         response
     }

@@ -1,5 +1,5 @@
 use crate::gate::{AppleProfile, Config, Gate};
-use crate::http::{Request, Response};
+use crate::http::{Request, Response, header_value};
 use crate::oidc::{Endpoints, Failure, Issuer, Jwk};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -688,4 +688,9 @@ fn lasts_as_long_as_the_issuers_session() {
         303,
         "the issuer's session expired"
     );
+}
+
+#[test]
+fn percent_encodes_a_name_beyond_ascii() {
+    assert_eq!(header_value("Åsa Öberg 100%"), "%C3%85sa %C3%96berg 100%25");
 }
