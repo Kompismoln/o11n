@@ -171,16 +171,39 @@ in
   # changing nothing that lasts.
   services.open-webui = {
     enable = true;
-    # Fact: nixpkgs marks posthog broken for its tests alone, which take mcp 1, where nixpkgs has 2.
+    # Fact: Open WebUI 0.12.3 pins mcp 1.27.2, and fails to start with nixpkgs' mcp 2, which nixpkgs' relaxed
+    # dependencies let it build with.
     package = pkgs.open-webui.override {
       python3Packages = pkgs.python3Packages.overrideScope (
-        _: prev: {
-          posthog = prev.posthog.overridePythonAttrs (old: {
-            doCheck = false;
-            meta = old.meta // {
-              broken = false;
+        final: prev: {
+          mcp = prev.mcp.overridePythonAttrs {
+            version = "1.27.2";
+            src = pkgs.fetchFromGitHub {
+              owner = "modelcontextprotocol";
+              repo = "python-sdk";
+              tag = "v1.27.2";
+              hash = "sha256-sEbBJrwUKX59vwV3iSGUgAucXK0rprPrQPK11e6TNho=";
             };
-          });
+            dependencies =
+              with final;
+              [
+                anyio
+                httpx
+                httpx-sse
+                jsonschema
+                pydantic
+                pydantic-settings
+                pyjwt
+                python-multipart
+                sse-starlette
+                starlette
+                typing-extensions
+                typing-inspection
+                uvicorn
+              ]
+              ++ pyjwt.optional-dependencies.crypto;
+            doCheck = false;
+          };
         }
       );
     };

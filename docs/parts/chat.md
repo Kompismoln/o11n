@@ -65,7 +65,9 @@ admin pages changing nothing that lasts:
 - no version check, no telemetry, and no sharing with the community
 - its `WEBUI_SECRET_KEY` is the app's `secret-key`.
 
-Open WebUI's licence is nixpkgs' unfree, which the host allows (`nixos/unfree.nix`), so its host builds it.
+Open WebUI's licence is nixpkgs' unfree, which the host allows (`nixos/unfree.nix`), so its host builds it. It runs with
+mcp 1.27.2, as Open WebUI 0.12.3 pins it, rather than nixpkgs' mcp 2, which nixpkgs' package builds with as it relaxes
+its dependencies, and which it fails to start with.
 
 ## State
 
