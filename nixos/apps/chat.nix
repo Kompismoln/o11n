@@ -20,6 +20,7 @@ let
   webui = "http://[${address}]:${toString webuiPort}";
   gate = "http://[${address}]:${toString gatePort}";
   gateUnit = "${app.name}-gate";
+  stateUnit = "${app.name}-state";
   role = "${lib.replaceStrings [ "-" ] [ "_" ] app.name}_role";
   guardUnit = "${app.name}-open-webui-guard";
   guardTable = "o11n-${app.name}-open-webui";
@@ -131,18 +132,29 @@ in
     WEBUI_SECRET_KEY=${config.sops.placeholder.${secretKey}}
   '';
 
+  # Fact: tmpfiles makes what its rules name only as the host boots, not as a switch first starts what needs it.
   # Policy: an archive of the app's state leaves out the models Open WebUI downloads and its caches.
-  systemd.tmpfiles.rules = [
-    "f+ '${home}/.resticignore' 0644 ${app.name} ${app.name} - open-webui/hf_home/\\nopen-webui/transformers_home/\\nopen-webui/data/cache/\\n"
-    "d '${stateDir}' 0700 ${app.name} ${app.name} - -"
-    "d '${gateState}' 0700 ${app.name} ${app.name} - -"
-  ];
+  systemd.services.${stateUnit} = {
+    description = "make ${app.name}'s state directories";
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      install -d -m 0700 -o ${app.name} -g ${app.name} ${stateDir} ${gateState}
+      printf '%s\n' open-webui/hf_home/ open-webui/transformers_home/ open-webui/data/cache/ >${home}/.resticignore
+    '';
+  };
 
   systemd.services.${gateUnit} = {
     description = "${app.name}'s login with the realm ${client.realm}";
     wantedBy = [ "multi-user.target" ];
-    after = [ "network-online.target" ];
+    after = [
+      "network-online.target"
+      "${stateUnit}.service"
+    ];
     wants = [ "network-online.target" ];
+    requires = [ "${stateUnit}.service" ];
     restartTriggers = sopsHashes;
     serviceConfig = {
       ExecStart = "${lib.getExe (pkgs.callPackage ../../packages/gate.nix { })} ${gateConfig}";
@@ -191,6 +203,7 @@ in
       WEBUI_AUTH_TRUSTED_NAME_HEADER = "X-Name";
       WEBUI_AUTH_TRUSTED_ROLE_HEADER = "X-Role";
       WEBUI_AUTH_SIGNOUT_REDIRECT_URL = "${app.url}/gate/logout";
+      CORS_ALLOW_ORIGIN = app.url;
       ENABLE_SIGNUP = "False";
       DEFAULT_USER_ROLE = "user";
       # Policy: a role the org changes is the user's as they next sign in, which a token that lasts a day has them do
@@ -249,6 +262,8 @@ in
   };
 
   systemd.services.open-webui = {
+    after = [ "${stateUnit}.service" ];
+    requires = [ "${stateUnit}.service" ];
     restartTriggers = sopsHashes;
     serviceConfig = {
       DynamicUser = lib.mkForce false;

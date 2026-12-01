@@ -70,7 +70,9 @@ Open WebUI's licence is nixpkgs' unfree, which the host allows (`nixos/unfree.ni
 ## State
 
 Open WebUI keeps its database, SQLite, and its uploads in `<home>/open-webui/data`, which the app's archive takes, but
-the models it downloads and its caches (`docs/parts/state.md`); the gate its devices in `<home>/gate`.
+the models it downloads and its caches (`docs/parts/state.md`); the gate its devices in `<home>/gate`. `<name>-state`, a
+oneshot that both start after, makes them, as tmpfiles makes what its rules name only as the host boots, not as a switch
+first starts what needs it.
 
 ## Setting up: Kompismoln/org's ai
 

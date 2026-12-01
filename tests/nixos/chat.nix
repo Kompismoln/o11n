@@ -314,6 +314,29 @@ in
     };
   };
 
+  # Policy: Open WebUI and the gate start once their state directories are made, as on the switch that first starts them.
+  test_chat_makes_its_state_first = {
+    expr = {
+      webui = { inherit (cfg.systemd.services.open-webui) after requires; };
+      gate = { inherit (gate) requires; };
+      inherit (cfg.systemd.services.ai-state) script;
+    };
+    expected = {
+      webui = {
+        after = [
+          "network.target"
+          "ai-state.service"
+        ];
+        requires = [ "ai-state.service" ];
+      };
+      gate.requires = [ "ai-state.service" ];
+      script = ''
+        install -d -m 0700 -o ai -g ai /var/lib/ai/open-webui /var/lib/ai/gate
+        printf '%s\n' open-webui/hf_home/ open-webui/transformers_home/ open-webui/data/cache/ >/var/lib/ai/.resticignore
+      '';
+    };
+  };
+
   test_chat_offers_what_it_can_reach = {
     expr = failed (
       eval (
