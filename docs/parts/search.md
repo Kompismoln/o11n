@@ -1,3 +1,5 @@
+<<<<<<< signed
+=======
 # Search
 
 A host with the `searxng` service searches the web for the org's chats and editors with SearXNG, a metasearch engine, as
@@ -41,3 +43,4 @@ SearXNG on a host on a home's connection, as pelle, asks the engines from there,
   connections, not requests.
 
 `vmTests.searxng` serves a peer on the vpn addresses, with the engines the org leaves out left out.
+>>>>>>> @stamp

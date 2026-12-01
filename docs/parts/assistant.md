@@ -1,3 +1,5 @@
+<<<<<<< signed
+=======
 # Assistant
 
 A home's `models` are the org's vLLM servers (`docs/parts/inference-server.md`) its editor chats with: with any, a home
@@ -38,3 +40,4 @@ CodeCompanion's `web_search` tool searches with the SearXNG of the host the home
 `fetch_webpage` tool reads a page with `markitdown`, which the home has. A chat uses them as it's given them, with
 `@{web_search}` and `@{fetch_webpage}`. CodeCompanion has no adapter for SearXNG, so the home has one of its own, which
 asks SearXNG for JSON (`home/org/codecompanion.nix`); a home that searches and chats with no model fails evaluation.
+>>>>>>> @stamp

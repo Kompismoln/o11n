@@ -435,6 +435,8 @@ Default: `"‹name›"`
 
 host the home is on
 
+<<<<<<< signed
+=======
 ### `host.<name>.home.<name>.models`
 
 `org/home.nix` · list of (submodule)
@@ -444,6 +446,7 @@ Default: `[ ]`
 the org's vLLM servers the home's editor chats with, in its order, the first its default, each by its host and its name
 there
 
+>>>>>>> @stamp
 ### `host.<name>.home.<name>.name`
 
 `org/home.nix` · string
@@ -460,6 +463,8 @@ Default: `[ ]`
 
 roles the home has
 
+<<<<<<< signed
+=======
 ### `host.<name>.home.<name>.search`
 
 `org/home.nix` · null or impossible (empty enum)
@@ -468,6 +473,7 @@ Default: `null`
 
 the host whose SearXNG the home's editor searches the web with, or null for DuckDuckGo, from the home's host
 
+>>>>>>> @stamp
 ### `host.<name>.home.<name>.stateVersion`
 
 `org/home.nix` · null or string
@@ -1124,6 +1130,8 @@ id
 Default: `toString int`
 
 id as string
+<<<<<<< signed
+=======
 
 ### `<model>`
 
@@ -1142,6 +1150,7 @@ the host of the server, under service.vllm.hosts
 `org/model.nix` · string
 
 the server's name, under service.vllm.hosts.<host>.servers
+>>>>>>> @stamp
 
 ### `<principal>`
 
