@@ -152,6 +152,7 @@ let
 in
 {
   imports = [
+    ../password-jails.nix
     ../postgresql.nix
   ];
 
@@ -226,6 +227,7 @@ in
       findtime = "1h";
     };
   };
+  o11n.passwordJails = [ "keycloak-${app.name}" ];
 
   services.keycloak = {
     enable = true;

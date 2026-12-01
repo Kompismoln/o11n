@@ -68,3 +68,8 @@ o11n identity create app-photos
 for key in ssh-key mail oidc-secret; do
     o11n secret generate app-photos "$key"
 done
+
+o11n identity create app-notes
+
+o11n identity create app-preview
+o11n secret generate app-preview access-key

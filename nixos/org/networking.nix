@@ -30,6 +30,28 @@ let
     };
   };
 
+  # Policy: an app open to the org alone is reached at the first route to a host it runs on, so that what asks for it
+  # comes from the org's address there, or on its own host at loopback (nixos/access.nix).
+  closed = lib.filter (app: app.access != "public") (lib.attrValues org.app);
+  reachedAt =
+    app:
+    if lib.elem host.name app.run-on-hosts then
+      [
+        "127.0.0.1"
+        "::1"
+      ]
+    else
+      let
+        peer = lib.findFirst (name: host.routes.${name} != [ ]) null app.run-on-hosts;
+        network = lib.head host.routes.${peer};
+      in
+      lib.optionals (peer != null) (
+        lib.filter (address: address != null) [
+          network.address
+          network.address4
+        ]
+      );
+
   suffixed = lib.filter (network: network.suffix != null) (lib.attrValues host.network);
 
   mkStatic = network: {
@@ -82,6 +104,9 @@ in
           lib.attrValues host.network.${vpn}.principals
         )
       ) host.vpns}'';
+    hosts = lib.mkMerge (
+      lib.concatMap (app: map (address: { ${address} = [ app.endpoint ]; }) (reachedAt app)) closed
+    );
     useNetworkd = true;
     useDHCP = false;
     firewall = {

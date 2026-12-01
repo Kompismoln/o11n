@@ -9,23 +9,40 @@ one of them named that long, and finds it in the jail's set. A jail that reads t
 journals, as journald keeps the lines of a service that runs as an app in a journal of the app's uid, which fail2ban
 would otherwise read only if it was there as the jail started.
 
+A ban lasts longer for an address banned before in any jail (`bantime-increment.overalljails`), and `recidive` bans an
+address banned 5 times in a day, by any jails, from every port for a week, as fail2ban's journal shows;
+`vmTests.mailboxes` bans one 5 times in `dovecot` and finds it in recidive's set.
+
+Before fail2ban, a server (`roles/server.nix`) drops what comes from the ranges on Spamhaus's DROP lists, which it
+fetches as it starts and daily, into an nftables table of its own, `inet o11n-drop` (`nixos/org/drop.nix`). A list it
+can't fetch, or that holds nothing, leaves the one from before, in `/var/lib/o11n-drop`. `vmTests.drop` drops a client
+by each family, keeps the list when it can't fetch another, and leaves a line out that isn't a prefix.
+
+A jail of a password tried, as a module names it in `o11n.passwordJails` (`nixos/password-jails.nix`), has `<jail>-slow`
+beside it, which bans by the same filter, on the same ports, at 10 failures in a week: a password tried from many
+addresses, each under its jail's own count, is tried all the same. The mail server's jails, Roundcube's, each
+WordPress's, each keycloak's and each mobilizon's logins are; `test_password_jails_slow` checks them on the `mail`
+inventory.
+
 ## Points and jails
 
-| Port             | Module                         | Login                       | Jail                                             |
-| ---------------- | ------------------------------ | --------------------------- | ------------------------------------------------ |
-| 22               | `nixos/org/ssh.nix`            | keys alone                  | `sshd`, and sshd's `PerSourcePenalties`          |
-| 2602             | `nixos/org/reverse-tunnel.nix` | a password, while it's open | `reverse-tunnel`: 5 failures, an hour            |
-| 587, 993         | `nixos/apps/mail.nix`          | a principal's mail password | `postfix-sasl`, `dovecot`: 5 failures in an hour |
-| 25               | `nixos/apps/mail.nix`          | none                        | none: a ban would refuse a sender's mail         |
-| 80, 443          | `nixos/nginx.nix`              | each app's own              | per app, below                                   |
-| a vpn's udp port | `nixos/org/wireguard.nix`      | the peer's key              | none: wireguard answers no one without a key     |
+| Port             | Module                         | Login                       | Jail                                                           |
+| ---------------- | ------------------------------ | --------------------------- | -------------------------------------------------------------- |
+| 22               | `nixos/org/ssh.nix`            | keys alone                  | `sshd`, and sshd's `PerSourcePenalties`                        |
+| 2602             | `nixos/org/reverse-tunnel.nix` | a password, while it's open | `reverse-tunnel`: 5 failures, an hour                          |
+| 587, 993         | `nixos/apps/mail.nix`          | a principal's mail password | `postfix-sasl`, `dovecot`: 5 failures in an hour, 10 in a week |
+| 25               | `nixos/apps/mail.nix`          | none                        | none: a ban would refuse a sender's mail                       |
+| 80, 443          | `nixos/nginx.nix`              | each app's own              | per app, below                                                 |
+| a vpn's udp port | `nixos/org/wireguard.nix`      | the peer's key              | none: wireguard answers no one without a key                   |
 
 On 80 and 443:
 
 - `wordpress-<app>` (`nixos/apps/wordpress.nix`): 5 failed logins, POSTs to `wp-login.php` answered with anything but a
   redirect, or POSTs to `xmlrpc.php` in an hour, as nginx logs them; `eval-fail2ban-wordpress` runs nginx with a host's
   log format and checks the filter against what it logs.
-- each WordPress denies `xmlrpc.php`.
+- each WordPress denies `xmlrpc.php`, `wp-mail.php`, its `wp-config` PHP, `wp-settings.php` and the PHP in `wp-includes`
+  but `wp-tinymce.php`, and refuses `wp-login.php` with a 429 to an address that asks for it more than 6 times a minute,
+  after 5 at once, which its jail counts as a failed login; `eval-nginx-wordpress` checks both.
 - `roundcube-auth` (`nixos/apps/mail.nix`): 5 failed logins to Roundcube in an hour, as it logs them, which also limits
   failed logins to 3 a minute from an address.
 - keycloak locks a user out after failed logins (`bruteForceProtected`), and `keycloak-<app>`
@@ -37,12 +54,51 @@ On 80 and 443:
 - Nextcloud throttles failed logins itself.
 - `mobilizon-<app>` (`nixos/apps/mobilizon.nix`): 10 names tried in an hour, GETs for a profile, `/@<name>` and what's
   under it, or for a webfinger, that mobilizon answers as not found, as nginx logs them; `eval-fail2ban-mobilizon`
-  checks the filter as `eval-fail2ban-wordpress` does. A failed login is a GraphQL answer to a POST to `/api` like any
-  other, so nothing jails it.
+  checks the filter as `eval-fail2ban-wordpress` does.
+- `mobilizon-<app>-login` (`nixos/apps/mobilizon.nix`): 5 failed logins in an hour, by an email that isn't a user's or a
+  wrong password, as Kompismoln/klimatkalendern's mobilizon logs them, with the address `X-Forwarded-For` gives it, to
+  the console, which is `container@<app>`'s journal on the host; upstream's logs none. `vmTests.mobilizon` writes such
+  lines there and finds the address banned, and not one in a line that only ends as one.
+- a mobilizon refuses a sign-up from an address at a disposable domain, as the disposable-email-domains project lists
+  them, pinned in `nixos/apps/mobilizon.nix`, or at one of the app's `registration-denylist`, before its moderation;
+  `vmTests.mobilizon` signs up at each and at another domain.
 - the django apps and jitsi have no jail.
 
 sshd's filter matches each sshd's `sshd-session`, so the `sshd` jail reads `sshd.service` alone, and the reverse
 tunnel's has its own.
+
+## Whom an app answers
+
+An app's `access` says whom its endpoint answers (`org/app.nix`), as `nixos/access.nix` has nginx refuse the others with
+a 403, before any of the app's locations, so that none that answers by itself, as with `return`, answers them:
+
+- `public`, by default: everyone.
+- `org`: the org's addresses, those fail2ban spares, and loopback.
+- `key`: those, and whoever has the app's `access-key`, whose link, `<url>/o11n-access?key=<key>`, puts it in a cookie
+  of the endpoint's, `o11n_access`, for a year. The link and the cookie carry the key as base64url, and nginx matches it
+  in its case:
+
+  ```sh
+  o11n secret show app-<name> access-key | tr '+/' '-_' | tr -d '='
+  ```
+
+  With `access-until`, a day, the key lets in through that day, in the host's time: `o11n-access-expire`, each midnight,
+  takes it from nginx after. `o11n secret generate app-<name> access-key` and an apply shut out each link and cookie of
+  the old key.
+
+The app's `altpoints` only redirect to its endpoint, and stay open, as do the endpoint's redirect from http and ACME's
+challenges, in a server of their own.
+
+Each host of the org has the endpoint of an app that isn't `public` in `/etc/hosts`, at the first of its `routes` to a
+host the app runs on, so that it asks from its own address on that vpn rather than from a public one, and the app's own
+host at loopback (`nixos/org/networking.nix`); so do the containers of a drive, a mobilizon and a photos app there,
+whose app calls its own endpoint, as Collabora a drive's. A host o11n doesn't configure, as a phone, has no such names,
+and is refused.
+
+`vmTests.access` serves `tests/inventories/mail`'s `notes`, open to the org alone, and `preview`, by its key too, on
+`web`: `mx`, at its addresses on wg0, reaches both by the names `/etc/hosts` gives it, and `web` at loopback, and
+another host neither, by any path, with a wrong key, the key in another case or an empty cookie; the key's link lets it
+into `preview` alone, until `web`'s clock is past its `access-until`.
 
 ## On a host's vpns
 
@@ -82,9 +138,19 @@ A host with the `logs` service (`nixos/services/logs.nix`) lets the service in w
 as a member of `systemd-journal`, and nginx's logs by an ACL, without root. Each keeps 14 days, fewer if it outgrows its
 share of `/var` (`docs/parts/state.md`).
 
-A container's journal goes with it. mobilizon logs its warnings and errors alone, to its container's console too
-(`nixos/apps/mobilizon.nix`), which the host keeps as `container@<app>`'s, and the summary lists them by kind;
-`vmTests.mobilizon` has one fail on a request and checks that its error reaches the host and its routine doesn't.
+Beside what failed, by kind and source, the summary lists what a failure wouldn't show: the logins that worked, to
+dovecot and postfix by user and address, and to a web app as a POST to a login answered with a redirect; the mail
+postfix sent on, by status and the recipient's domain; sudo and su; the units that failed; the lines journald dropped;
+what a guard refused (`docs/parts/mail.md`, `docs/parts/chat.md`); and fail2ban's jails as it last started, and how long
+it was down. A list that's cut says how many it left out, and what the host says to its own mail server is routine.
+`vmTests.logs` writes a line of each as its service would, and finds it.
+
+A container's journal goes with it. mobilizon logs its warnings and errors alone, each cut at 2 KiB, to its container's
+console too (`nixos/apps/mobilizon.nix`), which the host keeps as `container@<app>`'s, and the summary lists them by
+kind; `vmTests.mobilizon` has one fail on a request and checks that its error reaches the host and its routine doesn't,
+and one with a long URL and finds its error cut. journald drops a line with a private key in it from either journal
+(`LogFilterPatterns`), as mobilizon's notifier logs an activity whole, its actors' keys too; `vmTests.mobilizon` writes
+one to the container's console and one as `mobilizon.service`, and finds neither kept.
 
 ## Probing reach
 

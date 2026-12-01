@@ -66,6 +66,7 @@ kind = "wordpress"
 [app.calendar]
 id = 1
 endpoint = "example.net"
+registration-denylist = ["bots.example"]
 ssl = false
 run-on-hosts = ["web"]
 grants = ["host:app-scheduler", "host:mailserver"]
@@ -131,6 +132,8 @@ principal.hasPublicKey = false
 principal.mail = { address = "dmarc-reports@example.com", inbox = true, send = true, managers = ["user-alice"] }
 kind = "mail"
 dkimSelector = "s1"
+# Fact: the mail test's apps send a few each before it sends as the blog until the server asks it to try later.
+limit = { burst = 8, rate = "1 / 1d" }
 keys.glesys-key = "passphrase"
 glesys = { account = "CL12345", dmarc = "quarantine", zones = ["example.com", "example.org"] }
 
@@ -167,6 +170,26 @@ groups.Mail = ["mail"]
 announcements = [
   { timestamp = "2026-11-18T09:00:00+01:00", type = "information", message = "The status page is up." },
 ]
+
+# Fact: a site open to the org alone, and one also to whoever has its access-key, through its last day, whose
+# vhosts vmTests.access serves as pages of its own.
+[app.notes]
+id = 9
+endpoint = "notes.example.org"
+ssl = false
+run-on-hosts = ["web"]
+principal.hasPublicKey = false
+access = "org"
+
+[app.preview]
+id = 10
+endpoint = "preview.example.org"
+ssl = false
+run-on-hosts = ["web"]
+grants = ["host:app-scheduler"]
+principal.hasPublicKey = false
+access = "key"
+access-until = "2099-12-31"
 
 [store.box]
 id = 0

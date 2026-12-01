@@ -52,9 +52,14 @@ in
     enableACME = app.ssl;
 
     root = siteRoot;
+    # Policy: a path the site hasn't is answered 404 with the site's own page, so that what's asked for and not there
+    # shows as such in nginx's log.
+    extraConfig = ''
+      error_page 404 /404.html;
+    '';
     locations."/" = {
       index = "index.html";
-      tryFiles = "$uri $uri/ /404.html";
+      tryFiles = "$uri $uri/ =404";
     };
   };
 

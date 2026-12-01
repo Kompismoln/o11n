@@ -266,6 +266,28 @@ in
     };
   };
 
+  # Policy: on the host, only nginx and the app connect to Open WebUI's port, and Open WebUI doesn't start without the
+  # rule.
+  test_chat_lets_only_nginx_reach_open_webui =
+    let
+      guard = cfg.systemd.services.ai-open-webui-guard;
+    in
+    {
+      expr = {
+        inherit (guard) before requiredBy;
+        rule = lib.any (
+          line:
+          lib.trim line
+          == "ip6 daddr fd12:3456:7890:1::1 tcp dport 8080 meta skuid != { nginx, ai } jump refuse"
+        ) (lib.splitString "\n" guard.script);
+      };
+      expected = {
+        before = [ "open-webui.service" ];
+        requiredBy = [ "open-webui.service" ];
+        rule = true;
+      };
+    };
+
   test_chat_gate_logs_in_with_the_realm = {
     expr = {
       config = builtins.fromJSON (

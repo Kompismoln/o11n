@@ -91,7 +91,13 @@ code = ["crates/o11n/src/wireguard.rs", "nixos/org/wireguard.nix", "org/vpn.nix"
 stage = "drafted"
 layer = "platform"
 doc = "docs/parts/access.md"
-code = ["nixos/org/fail2ban.nix", "nixos/org/ssh.nix"]
+code = [
+  "nixos/access.nix",
+  "nixos/org/fail2ban.nix",
+  "nixos/org/ssh.nix",
+  "nixos/password-jails.nix",
+  "tests/vm/access.nix",
+]
 
 [parts.mail]
 stage = "drafted"

@@ -105,7 +105,7 @@ VM tests live in `tests/vm/` and are exposed as `vmTests.<name>`, not as checks:
   input. The tests pass an inventory's `inputs.nix`, if it has one, as its `inputs`, called with `pkgs` if it's a
   function.
 - `mail`: a mail server on `mx`, and on `web` a WordPress and a mobilizon that send as their own domains, whose mail
-  `vmTests.mail` runs without either.
+  `vmTests.mail` runs without either, and `notes` and `preview`, open to the org alone and by an access-key too.
 - `allotments`: an allotment for a user and one for a store on `zhost`, whose disk layout is ZFS, and on `laptop`, on
   wg0 with `zhost`, a replica of the user's; `zhost` has the torrent-server and media-server roles, and the media-server
   an allotment there, its library, that the torrent-server downloads into. `tests/vm/allotment-sync/` holds its

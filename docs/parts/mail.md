@@ -126,6 +126,11 @@ refuses an envelope sender, and rspamd a From, other than the login's address, a
 than one address. An address that is a principal's address or alias is that principal's alone. rspamd signs with the
 DKIM key of the From's domain, which takes the envelope sender on the same domain.
 
+Any login but a user's, an app's or a host's, sends the mail app's `limit.burst` at once, 50 by default, then at its
+`limit.rate`, 20 an hour, each recipient counted, past which rspamd's ratelimit asks it to try later: an app whose
+password leaks, as from a site broken into, sends a few dozen, not thousands, as the org's domains. A user's isn't held.
+Mail the server refuses isn't counted.
+
 On each host, `nixos/org/mail.nix` gives each principal on it that sends an msmtp account named by its id, which logs in
 to its server's `endpoint` on 587 with the principal's password, readable by it alone, and sets the From header to its
 address whatever the mail says, unless the principal has `sendAs`, when it only sets a From that is missing. There's no
@@ -139,6 +144,15 @@ An app sends through its own account:
 - mobilizon (`nixos/apps/mobilizon.nix`): its mailer logs in to the server over SMTP as the app, with the password the
   container reads from a sops template bound into it, and sends from its `from`, the app's address by default, which the
   app is to send as.
+
+A WordPress's, a mobilizon's and a drive's uid opens no connection to port 25 or 465 but on loopback
+(`nixos/smtp-guard.nix`: `<app>-smtp-guard`, an nftables table of its own, which the PHP pool or the container doesn't
+start without), so an app broken into can't mail around the server and its limit. On loopback the server relays nowhere,
+so what it sends there reaches the org's own mailboxes alone, as Nextcloud's mail does, which o11n doesn't configure and
+which goes to `127.0.0.1:25` by default. A refusal goes to the kernel's log, 6 a minute at most, as
+`o11n-guard <app>-smtp-guard: `, which `o11n logs` counts: an app that tries is likely broken into. `vmTests.smtp-guard`
+checks the rule and the log, and `vmTests.mobilizon` and `vmTests.drive` the app's user in its container, refused on the
+host's address where root isn't, and let in on loopback.
 
 ## Resolving
 
@@ -164,8 +178,9 @@ a second mail server for `elsewhere.test`, whose rspamd judges what it receives 
 `Authentication-Results`. A user and an app send as their addresses, the blog's PHP `mail()` and the calendar's own
 login, over verified TLS, as their domains, and each passes SPF, DKIM and DMARC. It holds the server to what it refuses:
 another's address or domain in the envelope or From, a From of two addresses, mail without a login or on smtp, and a
-login with another principal's password. Mail as the org's domains from anywhere but the mail server fails SPF and
-DMARC.
+login with another principal's password. The blog's user reaches no other server's port 25 or 465, as root does; the
+blog's login is asked to try later past the inventory's `limit`, and a user's isn't. Mail as the org's domains from
+anywhere but the mail server fails SPF and DMARC.
 
 The internet signs `elsewhere.test` with knot, whose TLSA record names the receiver's key, and the mail server's kresd
 forwards to it and trusts its key: the server's resolver answers it validated, mail to it goes over DANE, and a TLSA

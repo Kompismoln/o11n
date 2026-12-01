@@ -86,6 +86,32 @@ Default: `name`
 
 the org's input whose packages.<system>.default is the app's mobilizon
 
+### `app.<mobilizon>.registration-denylist`
+
+`org/apps/mobilizon.nix` · list of string matching the pattern [a-z0-9.-]+
+
+Default: `[ ]`
+
+the domains whose addresses can't sign up, beside the disposable ones o11n refuses for every mobilizon
+
+### `app.<name>.access`
+
+`org/app.nix` · one of "public", "org", "key"
+
+Default: `"public"`
+
+whom the app's endpoint answers: everyone (`public`), the org's addresses alone (`org`), or those and whoever has the
+app's access-key (`key`)
+
+### `app.<name>.access-until`
+
+`org/app.nix` · null or string matching the pattern [0-9]{4}-[0-9]{2}-[0-9]{2}
+
+Default: `null`
+
+the last day, as `YYYY-MM-DD` in the time of the app's hosts, that the app's access-key lets in, or null for as long as
+it's the app's
+
 ### `app.<name>.altpoints`
 
 `org/app.nix` · list of string

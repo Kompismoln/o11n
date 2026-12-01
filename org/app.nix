@@ -19,6 +19,7 @@
         "drive"
       ]) { secret-key = "passphrase"; }
       // lib.optionalAttrs (config.kind == "keycloak") { admin-client-secret = "passphrase"; }
+      // lib.optionalAttrs (config.access == "key") { access-key = "passphrase"; }
       // lib.optionalAttrs (
         lib.elem config.kind [
           "chat"
@@ -74,6 +75,20 @@
       description = "alternative access points that should be redirected to endpoint";
       default = [ ];
       type = with lib.types; listOf str;
+    };
+    access = lib.mkOption {
+      description = "whom the app's endpoint answers: everyone (`public`), the org's addresses alone (`org`), or those and whoever has the app's access-key (`key`)";
+      type = lib.types.enum [
+        "public"
+        "org"
+        "key"
+      ];
+      default = "public";
+    };
+    access-until = lib.mkOption {
+      description = "the last day, as `YYYY-MM-DD` in the time of the app's hosts, that the app's access-key lets in, or null for as long as it's the app's";
+      type = lib.types.nullOr (lib.types.strMatching "[0-9]{4}-[0-9]{2}-[0-9]{2}");
+      default = null;
     };
     run-on-hosts = lib.mkOption {
       description = "hosts that this app should run on";

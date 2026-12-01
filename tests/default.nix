@@ -18,6 +18,13 @@ let
       ;
   };
 
+  # Policy: a check that runs a host's http context logs where it runs.
+  # Accommodating for nixos/access.nix's maps, which include the access-keys o11n-access writes on the host.
+  localHttp = ''
+    sed -e "s#/var/log/nginx/access.log#$PWD/access.log#" -e "s#/run/o11n-access/#$PWD/access-key-#" "$http" > http.conf
+    grep -o "$PWD/access-key-[^;]*" http.conf | xargs -r touch
+  '';
+
   entries = dir: type: lib.attrNames (lib.filterAttrs (_: t: t == type) (builtins.readDir dir));
 
   nixosChecks = lib.genAttrs' (lib.filter (lib.hasSuffix ".nix") (entries ./nixos "regular")) (
@@ -236,8 +243,8 @@ let
       '';
 
   # Policy: a WordPress jail's filter is checked against what nginx logs, run with the host's own log format: a failed
-  # login, one answered under load, a POST to xmlrpc.php, however many its slashes, and a login at an altpoint are
-  # matched, a login, a GET and another app's requests aren't.
+  # login, one answered under load or refused by the rate limit, a POST to xmlrpc.php, however many its slashes, and a
+  # login at an altpoint are matched, a login, a GET and another app's requests aren't.
   fail2banChecks.eval-fail2ban-wordpress =
     let
       inherit
@@ -258,7 +265,7 @@ let
         http = builtins.toFile "http.conf" config.services.nginx.commonHttpConfig;
       }
       ''
-        sed "s#/var/log/nginx/access.log#$PWD/access.log#" "$http" > http.conf
+        ${localHttp}
         cat > nginx.conf <<EOF
         pid $PWD/nginx.pid;
         error_log $PWD/error.log;
@@ -271,6 +278,7 @@ let
             location = /wp-login.php {
               if (\$arg_ok) { return 302 /; }
               if (\$arg_busy) { return 503; }
+              if (\$arg_limited) { return 429; }
               return 200;
             }
             location = /xmlrpc.php { return 405; }
@@ -282,12 +290,13 @@ let
         request www.example.org /wp-login.php -d log=alice
         request www.example.org '/wp-login.php?ok=1' -d log=alice
         request www.example.org '/wp-login.php?busy=1' -d log=alice
+        request www.example.org '/wp-login.php?limited=1' -d log=alice
         request www.example.org //xmlrpc.php -d '<methodCall/>'
         request www.example.org /wp-login.php
         request example.org /wp-login.php -d log=alice
         request example.net /wp-login.php -d log=alice
         kill "$(cat nginx.pid)"
-        fail2ban-regex access.log "$filter" | grep -x 'Lines: 7 lines, 0 ignored, 4 matched, 3 missed'
+        fail2ban-regex access.log "$filter" | grep -x 'Lines: 8 lines, 0 ignored, 5 matched, 3 missed'
         touch $out
       '';
 
@@ -614,7 +623,8 @@ let
       '';
 
   # Policy: a WordPress site's server, as the host's nginx runs it, passes WordPress's entry points to PHP, which isn't
-  # there to answer (502), and denies PHP it only includes, PHP in uploads and dotfiles (403).
+  # there to answer (502), denies PHP it only includes, PHP in uploads and dotfiles (403), and refuses wp-login.php to an
+  # address that asks for it more than 6 times at once (429), wherever its slashes, but nothing else.
   nginxChecks.eval-nginx-wordpress =
     let
       inherit (inventories.mail.nixosConfigurations.web) config;
@@ -630,6 +640,7 @@ let
       ''
         conf=$(grep -o "/nix/store/[^']*-nginx.conf" <<<"$execStart")
         awk '
+          /^ *limit_req_zone / && !inside { print }
           /^    server \{$/ { block = ""; inside = 1 }
           inside { block = block $0 "\n" }
           inside && /^    }$/ { if (block ~ /server_name www\.example\.org;/) printf "%s", block; inside = 0 }
@@ -647,9 +658,10 @@ let
         }
         EOF
         for file in index.php wp-login.php wp-admin/admin-ajax.php wp-includes/js/tinymce/wp-tinymce.php \
-          wp-content/plugins/plugin/plugin.php wp-config-sample.php wp-admin/includes/admin.php wp-includes/version.php \
+          wp-content/plugins/plugin/plugin.php wp-config.php wp-config-override.php wp-config-sample.php \
+          wp-admin/includes/admin.php wp-includes/version.php \
           wp-includes/theme-compat/header.php wp-content/themes/theme/functions.php wp-content/uploads/shell.php \
-          wp-content/uploads/2026/shell.PHP .shell.php; do
+          wp-content/uploads/2026/shell.PHP .shell.php wp-settings.php wp-includes/blocks/search.php wp-mail.php; do
           mkdir -p "root/$(dirname "$file")"
           touch "root/$file"
         done
@@ -666,9 +678,17 @@ let
         failed=
         expect 502 / /index.php /wp-login.php /wp-admin/admin-ajax.php /wp-includes/js/tinymce/wp-tinymce.php \
           /wp-content/plugins/plugin/plugin.php
-        expect 403 /wp-config-sample.php /wp-admin/includes/admin.php /wp-includes/version.php \
+        expect 403 /wp-config.php /wp-config-override.php /wp-config-sample.php /wp-admin/includes/admin.php \
+          /wp-includes/version.php \
           /wp-includes/theme-compat/header.php /wp-content/themes/theme/functions.php /wp-content/uploads/shell.php \
-          /wp-content/uploads/2026/shell.PHP /.shell.php /xmlrpc.php
+          /wp-content/uploads/2026/shell.PHP /.shell.php /xmlrpc.php /wp-settings.php /wp-includes/blocks/search.php \
+          /wp-mail.php
+        login() { curl -s -o /dev/null -w '%{http_code} ' -H 'Host: www.example.org' -d log=alice "http://127.0.0.1:8080$1"; }
+        logins=$(for path in /wp-login.php /wp-login.php /wp-login.php /wp-login.php /wp-login.php //wp-login.php \
+          '/wp-login.php?action=lostpassword'; do login "$path"; done)
+        [ "$logins" = "502 502 502 502 502 429 429 " ] || { echo "logins: $logins"; failed=1; }
+        expect 502 /wp-admin/admin-ajax.php /wp-admin/admin-ajax.php /wp-admin/admin-ajax.php /wp-admin/admin-ajax.php \
+          /wp-admin/admin-ajax.php /wp-admin/admin-ajax.php /wp-admin/admin-ajax.php
         kill "$(cat nginx.pid)"
         [ -z "$failed" ]
         touch $out
@@ -696,7 +716,7 @@ let
         http = builtins.toFile "http.conf" config.services.nginx.commonHttpConfig;
       }
       ''
-        sed "s#/var/log/nginx/access.log#$PWD/access.log#" "$http" > http.conf
+        ${localHttp}
         cat > nginx.conf <<EOF
         pid $PWD/nginx.pid;
         error_log $PWD/error.log;

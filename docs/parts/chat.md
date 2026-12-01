@@ -50,6 +50,11 @@ the keycloak keeps it in the realm (`docs/parts/keycloak.md`). nginx asks the ga
   each time they sign in to it: as the token it gives them expires, a day after, or as they come as another user than
   its token's.
 - Signing out of Open WebUI goes to the gate's `/gate/logout`, which ends the gate's session and the realm's.
+- On the host, only nginx and the app connect to Open WebUI's port, as any process there reaches the app's address and
+  could pass any user: `<app>-open-webui-guard` rejects the others in an nftables table of its own,
+  `inet o11n-<app>-open-webui`, and Open WebUI doesn't start without it. nginx in a container that shares the host's
+  network has nginx's uid too. A refusal goes to the kernel's log, with the uid, 6 a minute at most, as
+  `o11n-guard <app>-open-webui-guard: `, which `o11n logs` counts.
 
 ## Settings
 

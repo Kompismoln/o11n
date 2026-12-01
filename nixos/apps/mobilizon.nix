@@ -28,13 +28,33 @@ let
 
   hostConfig = config;
   inherit (app.principal) mail;
+
+  # Policy: journald keeps no line with a private key in it, in the container or on the host.
+  # Fact: Mobilizon's notifier logs an activity whole when it can't tell whether to mail a user of it, its actors'
+  # private keys in PEM too; a key cut short by Logger's truncation or journald's LineMax still has one of its markers.
+  keyLines = "~PRIVATE KEY-----";
+
+  # Policy: no address at a disposable domain signs up, as those were the most of the bots that signed up to an org's
+  # mobilizon; the list, a domain a line, is the disposable-email-domains project's, pinned.
+  disposableDomains = pkgs.fetchurl {
+    url = "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/41ba78282d3e9a0b4f27d5d5f2c1d1d59ea82518/disposable_email_blocklist.conf";
+    hash = "sha256-UPauTm5tgYJax495ZRyZYxAn+vFGmJGGMyqTOCJxQY0=";
+  };
 in
 {
   imports = [
+    ../password-jails.nix
     ../postgresql.nix
+    ../smtp-guard.nix
   ];
 
   config = {
+    # Dependency: the container shares the host's network, and runs the app as its uid.
+    o11n.smtpGuards.${cfg.name} = {
+      inherit (cfg) uid;
+      requiredBy = [ "container@${cfg.name}.service" ];
+    };
+
     assertions = lib.optional mail.send {
       assertion =
         lib.elem (lib.toLower cfg.from) (map lib.toLower ([ mail.address ] ++ mail.sendAs))
@@ -81,6 +101,20 @@ in
         findtime = "1h";
       };
     };
+
+    # Policy: a login Mobilizon refuses for its email or password is a password tried.
+    # Dependency: Kompismoln/klimatkalendern's lib/graphql/resolvers/user.ex logs it with the address alone, which
+    # nginx's X-Forwarded-For gives it, to the console, which is container@<app>'s journal here.
+    services.fail2ban.jails."mobilizon-${cfg.name}-login" = {
+      filter.Definition.failregex = ''\]: \d{2}:\d{2}:\d{2}\.\d{3} (?:\S+=\S+ )*\[warning\] Failed login from <ADDR>$'';
+      settings = {
+        journalmatch = "_SYSTEMD_UNIT=container@${cfg.name}.service";
+        port = "http,https";
+        maxretry = 5;
+        findtime = "1h";
+      };
+    };
+    o11n.passwordJails = [ "mobilizon-${cfg.name}-login" ];
 
     services.nginx.virtualHosts = {
       ${cfg.endpoint} =
@@ -134,6 +168,7 @@ in
         serviceConfig = {
           TimeoutStopSec = 10;
           KillMode = "mixed";
+          LogFilterPatterns = keyLines;
         };
       };
     };
@@ -194,6 +229,7 @@ in
                 # them.
                 StandardOutput = "journal+console";
                 StandardError = "journal+console";
+                LogFilterPatterns = keyLines;
               };
             };
             environment.variables.MOBILIZON_CTL_RPC_DISABLED = "true";
@@ -211,7 +247,12 @@ in
                 enable = true;
                 inherit (cfg) package;
                 nginx.enable = false;
-                settings.":logger".":level" = elixirConf.lib.mkAtom ":warning";
+                # Policy: a line is cut at 2 KiB, a quarter of Logger's default, which keeps an error's kind and the top
+                # of its stack, as what's past it is mostly a struct inspected whole.
+                settings.":logger" = {
+                  ":level" = elixirConf.lib.mkAtom ":warning";
+                  ":truncate" = 2048;
+                };
                 settings.":mobilizon" = {
                   "Mobilizon.Web.Endpoint".http = {
                     inherit (cfg) port;
@@ -225,6 +266,7 @@ in
                   ":instance" = {
                     inherit (cfg) name;
                     hostname = cfg.endpoint;
+                    registration_email_denylist = elixirConf.lib.mkRaw "String.split(File.read!(\"${disposableDomains}\"), \"\\n\", trim: true) ++ ${builtins.toJSON app.registration-denylist}";
                   }
                   // lib.optionalAttrs mail.send {
                     email_from = cfg.from;

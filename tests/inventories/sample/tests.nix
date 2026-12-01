@@ -255,6 +255,22 @@ in
     };
   };
 
+  # Policy: no sshd of a host takes a password, and root logs in by key alone, rescue mode or not.
+  test_sshd_auth = {
+    expr = onHosts (config: {
+      inherit (config.services.openssh.settings)
+        PasswordAuthentication
+        KbdInteractiveAuthentication
+        PermitRootLogin
+        ;
+    });
+    expected = lib.genAttrs [ "gw" "web" ] (_: {
+      PasswordAuthentication = false;
+      KbdInteractiveAuthentication = false;
+      PermitRootLogin = "prohibit-password";
+    });
+  };
+
   # Policy: gw's mail server trusts no network, lets only root and dovecot use its sendmail, and has an account for
   # each principal with an inbox or that sends, which is send-only without an inbox.
   test_mailserver = {

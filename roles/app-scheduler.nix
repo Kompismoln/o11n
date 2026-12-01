@@ -15,6 +15,7 @@
       # kind is served through nginx.
       imports =
         lib.optional (lib.any (app: app.kind != null) apps) ../nixos/nginx.nix
+        ++ [ (import ../nixos/access.nix { inherit apps; }) ]
         ++ lib.concatMap (
           app:
           map

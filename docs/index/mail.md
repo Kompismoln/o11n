@@ -60,6 +60,31 @@ Default: `[ ]`
 
 the server's domains whose zones are the account's, which it keeps the records of
 
+### `app.<mail>.limit`
+
+`org/apps/mail.nix` · submodule
+
+Default: `{ }`
+
+what each login but a user's, an app's or a host's, may send: `burst` at once, then `rate`, as rspamd's ratelimit reads
+it, past which the server asks it to try later
+
+### `app.<mail>.limit.burst`
+
+`org/apps/mail.nix` · positive integer, meaning >0
+
+Default: `50`
+
+the mails a login may send at once
+
+### `app.<mail>.limit.rate`
+
+`org/apps/mail.nix` · string
+
+Default: `"20 / 1h"`
+
+the mails a login may send past its burst, as `<count> / <period>`
+
 ### `domain.<name>.mail`
 
 `org/domain.nix` · null or impossible (empty enum)

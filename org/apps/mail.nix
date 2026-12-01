@@ -16,6 +16,25 @@
       default = "admin@${context.org.endpoint}";
       defaultText = lib.literalExpression ''"admin@''${org.endpoint}"'';
     };
+    limit = lib.mkOption {
+      description = "what each login but a user's, an app's or a host's, may send: `burst` at once, then `rate`, as rspamd's ratelimit reads it, past which the server asks it to try later";
+      default = { };
+      type = lib.types.submodule {
+        options = {
+          burst = lib.mkOption {
+            description = "the mails a login may send at once";
+            type = lib.types.ints.positive;
+            default = 50;
+          };
+          rate = lib.mkOption {
+            description = "the mails a login may send past its burst, as `<count> / <period>`";
+            type = lib.types.str;
+            default = "20 / 1h";
+            example = "100 / 1d";
+          };
+        };
+      };
+    };
     glesys = lib.mkOption {
       description = "the GleSYS account whose DNS holds the records the server's mail is read by, in each of `zones`, or null";
       default = null;

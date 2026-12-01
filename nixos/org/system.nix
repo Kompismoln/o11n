@@ -26,7 +26,7 @@
   services.openssh = {
     enable = true;
     settings = {
-      PermitRootLogin = lib.mkForce "yes";
+      PermitRootLogin = lib.mkForce "prohibit-password";
     };
   };
 }

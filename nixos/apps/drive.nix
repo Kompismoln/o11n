@@ -567,9 +567,16 @@ in
 {
   imports = [
     ../postgresql.nix
+    ../smtp-guard.nix
   ];
 
   config = {
+    # Dependency: the container shares the host's network, and runs the app as its uid.
+    o11n.smtpGuards.${cfg.name} = {
+      inherit (cfg) uid;
+      requiredBy = [ "container@${cfg.name}.service" ];
+    };
+
     sops.secrets = {
       "${app.name}/secret-key" = {
         inherit (app.secrets) sopsFile;

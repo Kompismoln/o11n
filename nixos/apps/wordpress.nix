@@ -36,6 +36,18 @@ let
     '';
   };
 
+  php = ''
+    try_files $uri =404;
+    fastcgi_split_path_info ^(.+\.php)(/.+)$;
+    fastcgi_pass unix:${config.services.phpfpm.pools.${cfg.name}.socket};
+    fastcgi_index index.php;
+    include ${config.services.nginx.package}/conf/fastcgi.conf;
+    fastcgi_intercept_errors on;
+    fastcgi_param HTTP_PROXY "";
+    fastcgi_buffer_size 16k;
+    fastcgi_buffers 4 16k;
+  '';
+
   wpConfig = pkgs.writeText "wp-config-override.php" ''
     <?php
     define( 'WP_DEBUG', false );
@@ -48,7 +60,9 @@ in
 {
   imports = [
     ../mysql.nix
+    ../password-jails.nix
     ../redis.nix
+    ../smtp-guard.nix
   ];
 
   config = {
@@ -72,6 +86,11 @@ in
       "d '${cfg.home}' 0750 ${cfg.user} ${cfg.user} - -"
       "L+ ${cfg.home}/wp-config-override.php - - - - ${wpConfig}"
     ];
+
+    o11n.smtpGuards.${cfg.name} = {
+      inherit (app.principal) uid;
+      requiredBy = [ "phpfpm-${cfg.name}.service" ];
+    };
 
     # Policy: a failed login is a POST to wp-login.php that it answers with anything but a redirect, as the form again
     # or a 503 under load, and a POST to xmlrpc.php, which nginx denies, is one tried; so is either at an altpoint,
@@ -97,6 +116,11 @@ in
         findtime = "1h";
       };
     };
+    o11n.passwordJails = [ "wordpress-${cfg.name}" ];
+
+    services.nginx.appendHttpConfig = ''
+      limit_req_zone $binary_remote_addr zone=${cfg.name}-login:1m rate=6r/m;
+    '';
 
     services.nginx.virtualHosts = {
       ${cfg.endpoint} = {
@@ -136,20 +160,28 @@ in
 
           "~ \\.php$" = {
             priority = 300;
+            extraConfig = php;
+          };
+
+          # Policy: an address asks for wp-login.php 6 times a minute, after 5 at once, so it can't try dozens of
+          # passwords in the seconds before its jail bans it; the jail counts a POST it refuses as a failed login.
+          "= /wp-login.php" = {
+            priority = 100;
             extraConfig = ''
-              try_files $uri =404;
-              fastcgi_split_path_info ^(.+\.php)(/.+)$;
-              fastcgi_pass unix:${config.services.phpfpm.pools.${cfg.name}.socket};
-              fastcgi_index index.php;
-              include ${config.services.nginx.package}/conf/fastcgi.conf;
-              fastcgi_intercept_errors on;
-              fastcgi_param HTTP_PROXY "";
-              fastcgi_buffer_size 16k;
-              fastcgi_buffers 4 16k;
-            '';
+              limit_req zone=${cfg.name}-login burst=5 nodelay;
+              limit_req_status 429;
+            ''
+            + php;
           };
 
           "= /xmlrpc.php" = {
+            priority = 100;
+            extraConfig = "deny all;";
+          };
+
+          # Policy: no post by mail, which WordPress fetches from its mailbox and publishes whenever anyone asks for
+          # wp-mail.php.
+          "= /wp-mail.php" = {
             priority = 100;
             extraConfig = "deny all;";
           };
@@ -170,8 +202,9 @@ in
             extraConfig = "deny all;";
           };
 
-          # Policy: PHP that WordPress only includes, which fails when requested on its own.
-          "~ ^/(?:wp-config-sample\\.php$|wp-admin/includes/|wp-includes/(?:[^/]+\\.php$|theme-compat/)|wp-content/themes/.*\\.php$)" =
+          # Policy: PHP that WordPress only includes, which fails or answers nothing when requested on its own;
+          # wp-tinymce.php is the one in wp-includes a browser asks for.
+          "~ ^/(?:wp-config(?:-sample|-override)?\\.php$|wp-settings\\.php$|wp-admin/includes/|wp-includes/(?:(?!js/tinymce/wp-tinymce\\.php$).*\\.php$|theme-compat/)|wp-content/themes/.*\\.php$)" =
             {
               priority = 250;
               extraConfig = "deny all;";

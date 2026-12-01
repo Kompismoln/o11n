@@ -273,5 +273,17 @@ pkgs.testers.runNixOSTest {
             "curl -sSf -u bob:alice-password -X PROPFIND -H 'Depth: 1' '${dav}/Bilder/2024/2024-05-06/' | grep -q blue.jpg",
             timeout=30,
         )
+
+    with subtest("nextcloud reaches no port 25 but on loopback, as root in its container does"):
+        web.succeed("systemctl is-active ${cloud.name}-smtp-guard.service")
+        web.succeed("systemd-run --unit=listen-25 ${pkgs.python3}/bin/python3 -c "
+                    "'import socket, time; s = socket.create_server((\"0.0.0.0\", 25)); time.sleep(600)'")
+        web.wait_for_open_port(25)
+        address = web.succeed("ip -4 -o addr show dev eth1 | awk '{print $4}' | cut -d/ -f1").strip()
+        def connect(user, to):
+            return f"nixos-container run ${cloud.name} -- runuser -u {user} -- bash -c 'exec 3<>/dev/tcp/{to}/25'"
+        web.fail(connect("nextcloud", address))
+        web.succeed(connect("root", address))
+        web.succeed(connect("nextcloud", "127.0.0.1"))
   '';
 }

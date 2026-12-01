@@ -9,6 +9,7 @@ pkgs.testers.runNixOSTest {
     imports = [
       ../../nixos/services/logs.nix
       ../../nixos/org/log-retention.nix
+      ../../nixos/smtp-guard.nix
     ];
     _module.args.org = {
       logRetention = 14;
@@ -24,6 +25,15 @@ pkgs.testers.runNixOSTest {
       createHome = true;
     };
     users.groups.logs = { };
+    users.users.app = {
+      isSystemUser = true;
+      uid = 1500;
+      group = "logs";
+    };
+    o11n.smtpGuards.app = {
+      uid = 1500;
+      requiredBy = [ ];
+    };
 
     services.openssh.enable = true;
     # Duplication: the fields of nixos/nginx.nix's log format that the summary reads.
@@ -39,6 +49,7 @@ pkgs.testers.runNixOSTest {
         locations = {
           "/".return = "404";
           "/app".proxyPass = "http://127.0.0.1:9";
+          "= /login".return = "302 /";
         };
       };
     };
@@ -48,6 +59,37 @@ pkgs.testers.runNixOSTest {
       script = ''
         echo 'type=LOGIN_ERROR, ipAddress=0:0:0:0:0:0:0:1, error=invalid_user_credentials'
         echo 'neural.lua:1234: user=<> from unknown[fd00:1:2::7] port 50000:11: Bye'
+      '';
+    };
+    # Fact: what each of these says is as the service it's named for logs it.
+    systemd.services.dovecot = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig.Type = "oneshot";
+      script = ''
+        echo 'imap-login: Logged in: user=<alice@example.org>, method=PLAIN, rip=192.0.2.5, lip=10.0.2.15, mpid=12, TLS, session=<a1>'
+      '';
+    };
+    systemd.services.postfix = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig.Type = "oneshot";
+      script = ''
+        echo '1A2B3C4D: client=unknown[192.0.2.6], sasl_method=PLAIN, sasl_username=bob@example.org'
+        echo '1A2B3C4D: to=<carol@example.com>, relay=mx.example.com[192.0.2.8]:25, delay=1.2, delays=0.1/0/0.5/0.6, dsn=2.0.0, status=sent (250 ok)'
+        echo '1A2B3C4E: to=<alice@example.org>, relay=mail.example.org[private/dovecot-lmtp], delay=0.1, dsn=2.0.0, status=sent (250 ok)'
+        echo 'NOQUEUE: lost connection after CONNECT from localhost[::1]'
+        echo 'NOQUEUE: lost connection after CONNECT from unknown[192.0.2.9]'
+      '';
+    };
+    systemd.services.fail2ban = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig.Type = "oneshot";
+      script = ''
+        echo 'INFO Starting Fail2ban v1.1.1'
+        echo "INFO Jail 'retired' started"
+        echo 'INFO Exiting Fail2ban'
+        echo 'INFO Starting Fail2ban v1.1.1'
+        echo "INFO Jail 'sshd' started"
+        echo "INFO Jail 'dovecot' started"
       '';
     };
     systemd.services."container@calendar" = {
@@ -101,6 +143,11 @@ pkgs.testers.runNixOSTest {
       machine.wait_for_unit("nginx.service")
       machine.wait_until_succeeds("journalctl -u keycloak | grep -q LOGIN_ERROR")
       machine.wait_until_succeeds("journalctl -u container@calendar | grep -q 'actor not found'")
+      machine.wait_until_succeeds("journalctl -u fail2ban | grep -q \"Jail 'dovecot' started\"")
+      machine.wait_for_unit("app-smtp-guard.service")
+      address = machine.succeed("ip -4 -o addr show dev eth1 | awk '{print $4}' | cut -d/ -f1").strip()
+      machine.fail(f"runuser -u app -- bash -c 'exec 3<>/dev/tcp/{address}/25'")
+      machine.succeed("sudo -u logs true")
       machine.succeed(
           "ssh-keygen -q -t ed25519 -N ''' -f /root/key",
           "install -d -m 700 -o logs -g logs /var/lib/logs/.ssh",
@@ -110,6 +157,7 @@ pkgs.testers.runNixOSTest {
 
       machine.succeed("curl -s -A 'Scanner/1.0' http://localhost/wp-login.php")
       machine.succeed("curl -s http://localhost/app?secret=1")
+      machine.succeed("curl -s -d x http://localhost/login")
       machine.succeed("python3 ${unparsed}", "python3 ${pathless}")
       machine.wait_until_succeeds("systemctl is-failed crashing.service")
       machine.fail("ssh -o BatchMode=yes -o StrictHostKeyChecking=no intruder@localhost true")
@@ -119,22 +167,31 @@ pkgs.testers.runNixOSTest {
           for part in ["===== machine since", "\njournal from ", "\nnginx from ",
                        "\ntcp 0.0.0.0:80 nginx.service\n", "--- units failed now\ncrashing.service\n",
                        "--- sshd: ", "Invalid user U", "--- sshd: users tried", "intruder",
-                       "--- nginx: 4 requests", "localhost GET /wp-login.php",
+                       "--- nginx: 5 requests", "localhost GET /wp-login.php",
                        " (no request line)\n", " localhost GET (no path, HTTP/2.0)\n",
                        "localhost GET /app upstream 502\n",
                        "neural.lua:1234: user=<> from unknown[IP] port N:11: Bye\n",
                        "--- nginx: sources of 4xx, with the user agent they sent most",
                        "--- container@calendar.service: warnings and errors, by kind\n",
                        "[error] ** (FunctionClauseError) no function clause matching in Access.get/3\n",
-                       "[warning] Mobilizon.Federation: actor not found\n"]:
+                       "[warning] Mobilizon.Federation: actor not found\n",
+                       f"app-smtp-guard {address} 25\n",
+                       "--- dovecot: logins, by user and source\n      1 alice@example.org 192.0.2.5\n",
+                       "--- postfix: logins, by user and source\n      1 bob@example.org 192.0.2.6\n",
+                       "--- postfix: mail sent on, by status and the recipient's domain\n      1 sent example.com\n--- ",
+                       "NOQUEUE: lost connection after CONNECT from unknown[IP]\n",
+                       "--- fail2ban: jails as it last started, and its stops\ndovecot sshd\n1 restarts, the longest down "]:
               assert part in summary, f"{part!r} isn't in:\n{summary}"
           for routine in ["Accepted publickey", "Server listening on", "session opened", "Welcome to NixOS",
-                          "lib/access.ex", "Migrations.Prerequites"]:
+                          "lib/access.ex", "Migrations.Prerequites", "from localhost[IP]"]:
               assert routine not in summary, f"{routine!r} is in:\n{summary}"
           for pattern in [r"--- sshd: \d+ lines, [1-9]\d* of them routine; the rest by kind\n",
                           r"--- sshd: accepted, by user and source\n +1 logs \S+ \(this host\)\n",
                           r"--- keycloak: sources of failures\n +1 ::1 \(this host\)\n",
-                          r"\n +1 \S+ \(this host\) Scanner/1\.0\n"]:
+                          r"\n +1 \S+ \(this host\) Scanner/1\.0\n",
+                          r"--- nginx: logins that worked, [^\n]*\n +1 localhost POST /login \S+ \(this host\)\n",
+                          r"--- units that failed, by unit\n(?: +\d+ \S+\n)* +1 crashing\.service\n",
+                          r"\n +1 root as logs: \S*/bin/true\n"]:
               assert re.search(pattern, summary), f"{pattern!r} doesn't match:\n{summary}"
           machine.fail("su -s /bin/sh -c 'cat /etc/shadow' logs")
 

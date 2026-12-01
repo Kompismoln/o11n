@@ -241,7 +241,29 @@ let
         "  [${builtins.toJSON (lib.toLower address)}] = ${builtins.toJSON (lib.toLower entity.principal.mail.address)},\n"
       ) entries
     }}";
+  # Policy: an app's or a host's login sends a burst, then at a rate (app.limit), so that one whose password leaks, as
+  # from a site that's broken into, sends a few dozen before the server asks it to try later; a user's isn't held.
+  limited = map (entity: lib.toLower entity.principal.mail.address) (
+    lib.filter (entity: entity.class != "user") mailing
+  );
+
   fromLogin = pkgs.writeText "rspamd.local.lua" ''
+    local lua_selectors = require "lua_selectors"
+    local limited = {
+    ${lib.concatMapStrings (login: "  [${builtins.toJSON login}] = true,
+") limited}}
+
+    lua_selectors.register_extractor(rspamd_config, 'o11n_limited_login', {
+      get_value = function(task)
+        local user = task:get_user()
+        if user and limited[user:lower()] then
+          return user:lower(), 'string'
+        end
+        return nil
+      end,
+      description = 'the login of an app or a host, which ratelimit holds',
+    })
+
     local owners = ${
       luaTable (owned ++ lib.filter ({ address, ... }: !lib.hasPrefix "@" address) sendingAs)
     }
@@ -277,6 +299,7 @@ in
     o11nInputs.nixos-mailserver.nixosModules.default
     ../nginx.nix
     ../org/mail.nix
+    ../password-jails.nix
     ../postgresql.nix
   ];
 
@@ -496,6 +519,17 @@ in
     };
 
     services.rspamd.localLuaRules = fromLogin;
+    services.rspamd.locals."ratelimit.conf".text = ''
+      rates {
+        o11n_login {
+          selector = "o11n_limited_login";
+          bucket = {
+            burst = ${toString app.limit.burst};
+            rate = ${builtins.toJSON app.limit.rate};
+          }
+        }
+      }
+    '';
 
     services.dovecot2.settings = lib.mkIf (sharing != [ ]) {
       mail_plugins.acl = true;
@@ -568,6 +602,11 @@ in
           findtime = "1h";
         };
       };
+    o11n.passwordJails = [
+      "postfix-sasl"
+      "dovecot"
+      "roundcube-auth"
+    ];
 
     # Policy: nothing sends but a principal logged in as itself, on submission alone, whose sender restrictions smtp
     # lacks: no network is trusted to relay, and only root and dovecot, for sieve's redirects and replies, use

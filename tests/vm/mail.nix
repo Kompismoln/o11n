@@ -393,6 +393,25 @@ pkgs.testers.runNixOSTest {
           web.fail(submit("blog", "blog@${endpoint}", port=25))
           internet.fail(swaks("${fqdn}:25", "carol@${elsewhere}", "dave@${elsewhere}", "relayed"))
 
+      with subtest("the blog's user can't mail around the server, on port 25 or 465, as root can"):
+          web.succeed("systemctl is-active blog-smtp-guard.service")
+          for port in (25, 465):
+              said = web.fail(
+                  f"sudo -u blog {swaks(f'${receiver}:{port}', 'news@example.org', 'erin@${elsewhere}', 'around')} 2>&1"
+              )
+              assert "Connection refused" in said, said
+          web.succeed(swaks("${receiver}:25", "news@example.org", "erin@${elsewhere}", "around as root"))
+
+      with subtest("an app's login sends its burst, then is asked to try later, and a user's isn't held"):
+          for n in range(12):
+              status, said = web.execute(submit("blog", "blog@${endpoint}", subject=f"burst {n}") + " 2>&1")
+              if status != 0:
+                  break
+          assert status != 0, "the blog sent 12 past what it had sent before, and wasn't held"
+          assert re.search(r" 4\d\d \d\.\d\.\d+ ratelimit", said, re.I), said
+          for n in range(12):
+              web.succeed(submit("alice", "alice@${endpoint}", subject=f"user burst {n}"))
+
       with subtest("a principal reads its own mail password alone"):
           web.fail("sudo -u alice cat /run/secrets/blog/mail")
           web.fail(

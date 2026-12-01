@@ -221,6 +221,14 @@ pkgs.testers.runNixOSTest {
               mx.succeed(f"${pkgs.nftables}/bin/nft list set inet f2b-table addr-set-{jail} | grep -qF 192.0.2.77")
               mx.succeed(f"fail2ban-client set {jail} unbanip 192.0.2.77")
 
+      with subtest("an address banned five times in a day is banned from every port by recidive"):
+          for _ in range(5):
+              mx.succeed("fail2ban-client set dovecot banip 192.0.2.78")
+              mx.succeed("fail2ban-client set dovecot unbanip 192.0.2.78")
+          mx.wait_until_succeeds("fail2ban-client get recidive banned | grep -qF 192.0.2.78", timeout=60)
+          mx.succeed("${pkgs.nftables}/bin/nft list set inet f2b-table addr-set-recidive | grep -qF 192.0.2.78")
+          mx.succeed("${pkgs.nftables}/bin/nft list table inet f2b-table | grep addr-set-recidive | grep -v dport | grep -q reject")
+
       with subtest("dmarc-reports archives a clean report, flags trouble and what isn't a report, prunes the old"):
           for eml in ["${clean}", "${trouble}", "${loose}", "${hosted}", "${shared}", "${noise}"]:
               mx.succeed(f"doveadm save -u ${login reports} -m INBOX < {eml}")

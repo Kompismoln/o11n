@@ -124,4 +124,76 @@ in
       ];
     };
   };
+
+  # Policy: each jail of a password tried, the mail server's, Roundcube's, a WordPress's, a keycloak's and a mobilizon's
+  # logins, has `<jail>-slow` beside it, by its filter and on its ports, at 10 failures in a week.
+  test_password_jails_slow = {
+    expr = lib.mapAttrs (
+      _: host:
+      lib.mapAttrs (_: jail: jail.settings) (
+        lib.filterAttrs (name: _: lib.hasSuffix "-slow" name) host.config.services.fail2ban.jails
+      )
+    ) { inherit mx web; };
+    expected =
+      let
+        slow =
+          settings:
+          settings
+          // {
+            maxretry = 10;
+            findtime = "1w";
+          };
+        mail =
+          filter:
+          slow {
+            inherit filter;
+            port = "submission,imaps";
+          };
+      in
+      {
+        mx = {
+          postfix-sasl-slow = mail "postfix[mode=auth]";
+          dovecot-slow = mail "dovecot[mode=normal]";
+          roundcube-auth-slow = slow {
+            filter = "roundcube-auth";
+            backend = "systemd";
+            port = "http,https";
+          };
+        };
+        web = {
+          wordpress-blog-slow = slow {
+            filter = "wordpress-blog";
+            backend = "auto";
+            logpath = "/var/log/nginx/access.log";
+            port = "http,https";
+          };
+          keycloak-auth-slow = slow {
+            filter = "keycloak-auth";
+            journalmatch = "_SYSTEMD_UNIT=keycloak.service";
+            port = "http,https";
+          };
+          mobilizon-calendar-login-slow = slow {
+            filter = "mobilizon-calendar-login";
+            journalmatch = "_SYSTEMD_UNIT=container@calendar.service";
+            port = "http,https";
+          };
+        };
+      };
+  };
+
+  # Policy: the blog's and the calendar's uids, as their PHP and their container run them, are kept off port 25 and 465
+  # but on loopback, and neither starts without the rule.
+  test_smtp_guards = {
+    expr = web.config.o11n.smtpGuards;
+    expected = {
+      blog = {
+        inherit (web.config.users.users.blog) uid;
+        requiredBy = [ "phpfpm-blog.service" ];
+      };
+      calendar = {
+        inherit (web.config.users.users.calendar) uid;
+        requiredBy = [ "container@calendar.service" ];
+      };
+    };
+  };
 }

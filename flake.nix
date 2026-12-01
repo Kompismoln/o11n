@@ -167,6 +167,12 @@
                 outputs = o11nLib.fromInventory { path = ./tests/inventories/mail; };
               };
 
+              legacyPackages.vmTests.access = import ./tests/vm/access.nix {
+                inherit pkgs;
+                o11nInputs = inputs;
+                outputs = o11nLib.fromInventory { path = ./tests/inventories/mail; };
+              };
+
               legacyPackages.vmTests.containers = import ./tests/vm/containers.nix { inherit pkgs; };
 
               legacyPackages.vmTests.snapshot = import ./tests/vm/snapshot.nix { inherit pkgs; };
@@ -174,6 +180,10 @@
               legacyPackages.vmTests.logs = import ./tests/vm/logs.nix { inherit pkgs; };
 
               legacyPackages.vmTests.reach = import ./tests/vm/reach.nix { inherit pkgs; };
+
+              legacyPackages.vmTests.drop = import ./tests/vm/drop.nix { inherit pkgs; };
+
+              legacyPackages.vmTests.smtp-guard = import ./tests/vm/smtp-guard.nix { inherit pkgs; };
 
               legacyPackages.vmTests.allotments = import ./tests/vm/allotments.nix { inherit pkgs; };
 

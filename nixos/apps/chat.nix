@@ -21,6 +21,8 @@ let
   gate = "http://[${address}]:${toString gatePort}";
   gateUnit = "${app.name}-gate";
   role = "${lib.replaceStrings [ "-" ] [ "_" ] app.name}_role";
+  guardUnit = "${app.name}-open-webui-guard";
+  guardTable = "o11n-${app.name}-open-webui";
   secretKey = "${app.name}/secret-key";
 
   loopback =
@@ -213,6 +215,37 @@ in
       BYPASS_MODEL_ACCESS_CONTROL = "True";
       DEFAULT_MODELS = (lib.head models).id;
     };
+  };
+
+  # Policy: Open WebUI takes the user and role nginx passes, so on the host, where every process reaches the app's
+  # address, only nginx and the app connect to its port; Open WebUI doesn't start without the rule.
+  # Fact: nginx in a container that shares the host's network has nginx's uid too.
+  systemd.services.${guardUnit} = {
+    description = "let only nginx and ${app.name} connect to ${app.name}'s Open WebUI";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "open-webui.service" ];
+    requiredBy = [ "open-webui.service" ];
+    path = [ pkgs.nftables ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      nft -f - <<'EOF'
+      destroy table inet ${guardTable}
+      table inet ${guardTable} {
+        chain output {
+          type filter hook output priority filter; policy accept;
+          ip6 daddr ${address} tcp dport ${toString webuiPort} meta skuid != { ${config.services.nginx.user}, ${app.name} } jump refuse
+        }
+        chain refuse {
+          limit rate 6/minute log prefix "o11n-guard ${guardUnit}: " level warn flags skuid
+          reject with tcp reset
+        }
+      }
+      EOF
+    '';
+    postStop = "nft destroy table inet ${guardTable}";
   };
 
   systemd.services.open-webui = {
