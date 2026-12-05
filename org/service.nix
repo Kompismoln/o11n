@@ -92,6 +92,19 @@
           "service.${config.name}.hosts has settings for ${lib.concatStringsSep ", " stray}, which the service isn't on: give each a role with the service, or drop its settings."
           hosts;
     };
+    library = lib.mkOption {
+      description = "what the service's hosts' settings can name, by name, typed by o11n's org/services/<name>-library.nix when that exists";
+      type = lib.types.attrsOf (
+        if builtins.pathExists (./services + "/${name}-library.nix") then
+          lib.types.submoduleWith {
+            modules = [ (./services + "/${name}-library.nix") ];
+            specialArgs = { inherit context; };
+          }
+        else
+          lib.types.attrsOf lib.types.anything
+      );
+      default = { };
+    };
     configurationFile = lib.mkOption {
       description = "the configuration a host with the service imports, or null";
       type = lib.types.nullOr lib.types.path;

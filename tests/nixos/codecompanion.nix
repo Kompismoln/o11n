@@ -23,25 +23,36 @@ let
         port = 12020;
       };
     };
-    service.vllm.hosts = {
-      gpu.servers.big = {
+    service.vllm.library = {
+      big = {
         model = "example/Big-27B";
         servedModelNames = [
           "sha256:0000"
           "example/Big-27B"
         ];
+      };
+      big-unnamed = {
+        model = "example/Big-27B";
+        servedModelNames = [ ];
+      };
+      small = {
+        model = "example/Small-8B";
+        servedModelNames = [ ];
+      };
+    };
+    service.vllm.hosts = {
+      gpu.servers.big = {
+        serves = "big";
         host = "::";
         port = 12009;
       };
       pelle.servers.small = {
-        model = "example/Small-8B";
-        servedModelNames = [ ];
+        serves = "small";
         host = "::";
         port = 12010;
       };
       elsewhere.servers.big = {
-        model = "example/Big-27B";
-        servedModelNames = [ ];
+        serves = "big-unnamed";
         host = "::";
         port = 12009;
       };

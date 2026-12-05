@@ -12,6 +12,7 @@ let
     model:
     let
       server = org.service.vllm.hosts.${model.host}.servers.${model.server} or null;
+      entry = org.service.vllm.library.${server.serves};
       reached = reach {
         inherit vpns;
         inherit (model) host;
@@ -25,10 +26,10 @@ let
       inherit (reached) vpn url;
       # Fact: vLLM answers to its served model names alone when it has any, and to its model otherwise.
       id =
-        if server.servedModelNames == [ ] || lib.elem server.model server.servedModelNames then
-          server.model
+        if entry.servedModelNames == [ ] || lib.elem entry.model entry.servedModelNames then
+          entry.model
         else
-          lib.head server.servedModelNames;
+          lib.head entry.servedModelNames;
     }
   ) models;
 in

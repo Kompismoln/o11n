@@ -2,8 +2,9 @@
 
 A host with the `inference-server` role serves models with vLLM: its role's `vllm` service runs each of the host's
 `service.vllm.hosts.<host>.servers` in a container of its own, on the host's NVIDIA cards, from the models in the
-`huggingface` store's cache, which the host downloads each server's model into at the commit the org pins it to
-(`roles/inference-server.nix`, `nixos/services/vllm.nix`, `nixos/huggingface.nix`).
+`huggingface` store's cache. A server attaches an entry of `service.vllm.library`, a model on the vLLM of an input, to
+the host, which downloads its model into the cache at the commit the org pins it to (`roles/inference-server.nix`,
+`nixos/services/vllm.nix`, `nixos/huggingface.nix`).
 
 ```toml
 [service.vllm]
@@ -12,15 +13,21 @@ grants = ["host:inference-server"]
 principal.hasHome = true
 principal.groups = ["video", "render", "huggingface"]
 
+[service.vllm.library.qwen3-8b]
+nixpkgs = "nixpkgs-vllm"
+model = "Qwen/Qwen3-8B-AWQ"
+extraArgs = ["--enable-prefix-caching"]
+
 [service.vllm.hosts.web]
 report = { enable = true, host = "::" }
 
 [service.vllm.hosts.web.servers.qwen3-8b]
-nixpkgs = "nixpkgs-vllm"
-model = "Qwen/Qwen3-8B-AWQ"
 host = "::"
 port = 12009
-extraArgs = ["--max-model-len=8192", "--enable-prefix-caching"]
+extraArgs = ["--max-model-len=8192"]
+
+[store.huggingface]
+grants = ["host:inference-server"]
 
 [role.inference-server]
 services = ["vllm"]
@@ -35,32 +42,48 @@ CUDA, before the org's nix-serve hosts, so that a build's CUDA libraries don't c
 keeps the cache in `/srv/models/huggingface`, the `huggingface` store's, and gives the host `hf` and `huggingface-cli`
 with it as theirs.
 
+## The library
+
+`service.vllm.library.<name>` (`org/services/vllm-library.nix`) is a model on an engine, whichever hosts it's attached
+to, if any:
+
+- `nixpkgs` names the org's input whose vLLM serves it, or null for the host's: each server's package set is imported
+  from it with the host's nixpkgs config and overlays, so a server moves only when its input does
+- `model` is a Hugging Face model ID, or a path in the Nix store; `revision`, the model's commit a host downloads and
+  serves, and `chatTemplate`, the template every request goes through, are by default the org's
+  `library/models--<org>--<name>/refs/main` and `chat_template.jinja`, which `o11n models` writes
+- `servedModelNames`, `extraArgs` and `environment` are `vllm serve`'s, for the model on its vLLM.
+
 ## A server
 
-`service.vllm.hosts.<host>.servers.<name>` (`org/services/vllm.nix`):
+`service.vllm.hosts.<host>.servers.<name>` (`org/services/vllm.nix`) attaches the entry it `serves`, by default the
+entry of its own name, to the host:
 
-- `nixpkgs` names the org's input whose vLLM the server runs, or null for the host's: each server's package set is
-  imported from it with the host's nixpkgs config and overlays, so a server moves only when its input does
-- `model` is a Hugging Face model ID, or a path in the Nix store; `revision`, the model's commit the host downloads and
-  serves, and `chatTemplate`, the template every request goes through, are by default the org's
-  `hosts/<host>/details/models--<org>--<name>/refs/main` and `chat_template.jinja`, which `o11n host models <host>`
-  writes
-- `servedModelNames`, `host`, `port`, `extraArgs`, `environment` and `allowedGPUs` are `vllm serve`'s, but that
-  `extraArgs` can't set `--chat-template` or `--trust-request-chat-template`, which fail evaluation, as do a revision
-  that isn't a commit and a model or template outside the store.
+- `host`, `port`, `allowedGPUs`, `extraArgs` and `environment` are `vllm serve`'s on the host, as what the host's cards
+  hold: its `extraArgs` follow its entry's, and its `environment` goes over its entry's
+- an `extraArgs` of either that sets `--chat-template` or `--trust-request-chat-template` fails evaluation, as do a
+  revision that isn't a commit and a model or template outside the store.
+
+A host serves another model when a server `serves` another entry, or another server, of another name, replaces it: what
+names the one it replaces, a chat's or a home's `models` (`docs/parts/chat.md`, `docs/parts/assistant.md`), then names
+one that isn't there, which fails evaluation. An entry no server serves stays in the library, and its model in the
+caches of the hosts that downloaded it: one served there again starts as soon as its container does.
 
 ## The models
 
-`o11n host models <host>` (`crates/o11n/src/models.rs`), on the operator's machine, asks the Hugging Face Hub, at
-`HF_ENDPOINT` and with `HF_TOKEN` if they're set, for the commit each of the host's models' `main` is at, and writes it
-as `refs/main` and the model's `chat_template.jinja` at that commit beside it, in `hosts/<host>/details/`, and stages
-them; the host isn't asked. A model without a `chat_template.jinja` at that commit fails it.
+`o11n models [entry]...` (`crates/o11n/src/models.rs`), on the operator's machine, asks the Hugging Face Hub, at
+`HF_ENDPOINT` and with `HF_TOKEN` if they're set, for the commit the `main` of each entry's model is at, every entry's
+but those in the store by default, and writes it as `refs/main` and the model's `chat_template.jinja` at that commit
+beside it, in `library/`, and stages them; no host is asked. A model without a `chat_template.jinja` at that commit
+fails it. `HF_TOKEN="$(o11n secret show store-huggingface hf-token)"` asks with the store's own.
 
 On the host, `vllm-download-<name>` downloads a server's model at its `revision` with `hf download`, as the
-`huggingface` store, unless its mark is there, and leaves a mark of it in `/srv/models/downloaded`, which the server's
-container waits for: until it's there, the container's start is skipped, and the download starts it once it has finished
-(`nixos/services/vllm.nix`). A switch or a boot starts the download and doesn't wait for it, and one that fails is tried
-again every 5 minutes. A server whose `revision` changes is down until its download finishes.
+`huggingface` store and with its `hf-token`, a Hugging Face access token, which a gated model takes and which the store
+grants the hosts that read it (`nixos/huggingface.nix`), unless its mark is there, and leaves a mark of it in
+`/srv/models/downloaded`, which the server's container waits for: until it's there, the container's start is skipped,
+and the download starts it once it has finished (`nixos/services/vllm.nix`). A switch or a boot starts the download and
+doesn't wait for it, and one that fails is tried again every 5 minutes. A server whose `revision` changes is down until
+its download finishes.
 
 ## A server's container
 
@@ -168,3 +191,7 @@ What a new nixpkgs, vLLM, model or card asks of a server, as serving Qwen3.8-27B
   `cudaCapabilities`, either of which would let a server at #572573's nixpkgs run FA2.
 - vLLM and `flashinfer-jit-cache` run a compiler for each of `NIX_BUILD_CORES`, the `cores` of the host that builds
   them, a builder's own for a build handed to it: FlashInfer's sm120 kernels, with 24, outgrew a builder's 64 GB.
+- Evaluation doesn't know what an entry takes of a host, its cards' memory and capability, nor what a host has: a server
+  whose entry doesn't fit its host fails at start, with what vLLM says.
+- Nothing removes a model from a host's cache: an entry no server there serves keeps its model's tens of GB, until a
+  garbage collection that weighs what else a host keeps does.

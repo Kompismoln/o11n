@@ -17,6 +17,8 @@ pub struct Export {
     pub build_hosts: Vec<String>,
     pub classes: BTreeMap<String, Class>,
     pub entities: BTreeMap<String, Entity>,
+    #[serde(default)]
+    pub library: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -82,8 +84,6 @@ pub struct Entity {
     pub nixos: Option<bool>,
     #[serde(default)]
     pub allotments: Vec<Allotment>,
-    #[serde(default)]
-    pub models: Vec<String>,
     #[serde(default)]
     pub wireguard: BTreeMap<String, crate::wireguard::Interface>,
     #[serde(default)]

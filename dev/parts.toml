@@ -262,6 +262,7 @@ code = [
   "nixos/huggingface.nix",
   "nixos/services/vllm-report.py",
   "nixos/services/vllm.nix",
+  "org/services/vllm-library.nix",
   "org/services/vllm.nix",
   "overlays/xgrammar.nix",
   "packages/xgrammar.nix",

@@ -59,22 +59,34 @@ impl Hub {
 }
 
 impl Org {
-    // Dependency: org/services/vllm.nix reads a server's revision and chat template from there.
-    pub fn host_models(&self, id: &str) -> Result<(), Error> {
-        let entity = self.entity(id)?;
-        if entity.models.is_empty() {
-            return Err(Error::new(format!(
-                "{id} serves no model from the Hub: service.vllm.hosts.{}.servers names none",
-                entity.name
-            )));
+    // Dependency: org/services/vllm-library.nix reads an entry's revision and chat template from there.
+    pub fn models(&self, entries: &[String]) -> Result<(), Error> {
+        let library = &self.export.library;
+        let mut models: Vec<&str> = Vec::new();
+        for entry in entries {
+            let model = library.get(entry).ok_or_else(|| {
+                Error::new(format!(
+                    "{entry} is no entry of service.vllm.library with a model from the Hub: name one of {}",
+                    library.keys().cloned().collect::<Vec<_>>().join(", ")
+                ))
+            })?;
+            models.push(model);
         }
+        if entries.is_empty() {
+            models.extend(library.values().map(String::as_str));
+        }
+        if models.is_empty() {
+            return Err(Error::new("service.vllm.library has no model from the Hub"));
+        }
+        models.sort_unstable();
+        models.dedup();
         let hub = Hub::new()?;
-        for model in &entity.models {
+        for model in models {
             let commit = hub.commit(model)?;
             let template = hub
                 .get(&format!("{model}/resolve/{commit}/chat_template.jinja"))
                 .map_err(|e| Error::new(format!("{model} at {commit}: {e}")))?;
-            let details = format!("hosts/{}/details/models--{}", entity.name, model.replace('/', "--"));
+            let details = format!("library/models--{}", model.replace('/', "--"));
             for (file, contents) in [
                 ("refs/main", commit.as_str()),
                 ("chat_template.jinja", template.as_str()),

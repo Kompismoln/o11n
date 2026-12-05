@@ -27,6 +27,9 @@
 
   config = {
     class = "store";
-    keys = lib.optionalAttrs (config.smb != null) { smb-password = "passphrase"; };
+    keys =
+      lib.optionalAttrs (config.smb != null) { smb-password = "passphrase"; }
+      # Dependency: nixos/huggingface.nix gives the huggingface store's hf-token to what downloads from the Hub.
+      // lib.optionalAttrs (config.name == "huggingface") { hf-token = "passphrase"; };
   };
 }

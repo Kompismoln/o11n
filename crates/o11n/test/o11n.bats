@@ -646,35 +646,37 @@ EOF
   git ls-files --error-unmatch hosts/testhost/facter.json >/dev/null
 }
 
-@test "host models writes, once for each Hub model of the host's vllm servers, the commit at its main and the chat template there, and stages them" {
+@test "models writes, once for each Hub model of the library's entries, the commit at its main and the chat template there, and stages them" {
   git init -q .
-  HF_TOKEN=hf_test run o11n host models host-testhost
+  HF_TOKEN=hf_test run o11n models
   succeeds
-  details=hosts/testhost/details/models--Qwen--Qwen3-8B
+  qwen=library/models--Qwen--Qwen3-8B
   [[ $output == *"Qwen/Qwen3-8B at 0123456789abcdef0123456789abcdef01234567"* ]]
-  [ "$(cat $details/refs/main)" = 0123456789abcdef0123456789abcdef01234567 ]
-  [ "$(wc -c <$details/refs/main)" = 40 ]
-  [ "$(cat $details/chat_template.jinja)" = '{# 0123456789abcdef0123456789abcdef01234567/chat_template.jinja #}' ]
-  git ls-files --error-unmatch $details/refs/main $details/chat_template.jinja >/dev/null
-  [ "$(grep -c 'revision/main' "$BATS_TEST_TMPDIR/curl")" = 1 ]
+  [[ $output == *"openai/gpt-oss-20b at 0123456789abcdef0123456789abcdef01234567"* ]]
+  [ "$(cat $qwen/refs/main)" = 0123456789abcdef0123456789abcdef01234567 ]
+  [ "$(wc -c <$qwen/refs/main)" = 40 ]
+  [ "$(cat $qwen/chat_template.jinja)" = '{# 0123456789abcdef0123456789abcdef01234567/chat_template.jinja #}' ]
+  git ls-files --error-unmatch $qwen/refs/main $qwen/chat_template.jinja library/models--openai--gpt-oss-20b/refs/main >/dev/null
+  [ "$(grep -c 'revision/main' "$BATS_TEST_TMPDIR/curl")" = 2 ]
   grep -q 'Authorization: Bearer hf_test' "$BATS_TEST_TMPDIR/curl"
-  [ ! -e hosts/testhost/details/models--nix--store ]
+  [ ! -e library/models--nix--store ]
 
-  HF_MAIN=89abcdef0123456789abcdef0123456789abcdef run o11n host models host-testhost
+  HF_MAIN=89abcdef0123456789abcdef0123456789abcdef run o11n models qwen3-8b-long
   succeeds
-  [ "$(cat $details/refs/main)" = 89abcdef0123456789abcdef0123456789abcdef ]
+  [ "$(cat $qwen/refs/main)" = 89abcdef0123456789abcdef0123456789abcdef ]
+  [ "$(cat library/models--openai--gpt-oss-20b/refs/main)" = 0123456789abcdef0123456789abcdef01234567 ]
 }
 
-@test "host models fails for a model without a chat template at main, and for a host without Hub models" {
+@test "models fails for a model without a chat template at main, and for an entry without a Hub model" {
   git init -q .
-  HF_NO_TEMPLATE=1 run o11n host models host-testhost
+  HF_NO_TEMPLATE=1 run o11n models qwen3-8b
   fails "curl: (22) The requested URL returned error: 404"
   [[ $output == *"Qwen/Qwen3-8B at 0123456789abcdef0123456789abcdef01234567: curl: "* ]]
   [[ $output == *"Entry not found"* ]]
-  [ ! -e hosts/testhost/details ]
+  [ ! -e library ]
 
-  run o11n host models host-lorem
-  fails "host-lorem serves no model from the Hub: service.vllm.hosts.lorem.servers names none"
+  run o11n models local
+  fails "local is no entry of service.vllm.library with a model from the Hub: name one of gpt-oss-20b, qwen3-8b, qwen3-8b-long"
 }
 
 @test "status tells whether a host boots another kernel than it runs" {
