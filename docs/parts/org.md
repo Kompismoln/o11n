@@ -29,12 +29,8 @@ roots.alice = "store-alice"
 A store is what the org keeps outside of its hosts. One with `smb`, a share on an SMB server, logs in to it as its
 `login` with its `smb-password`, which it has while it has `smb` and grants to the hosts that mount it
 (`org/store.nix`): a drive's or a photos app's roots each name a store, and are a directory of its share
-<<<<<<< signed
-(`docs/parts/drive.md`).
-=======
 (`docs/parts/drive.md`). The `huggingface` store, the cache of an inference server's models, has an `hf-token`, a
 Hugging Face access token, which it grants to the hosts that download with it (`docs/parts/inference-server.md`).
->>>>>>> @stamp
 
 ```toml
 [store.alice]
