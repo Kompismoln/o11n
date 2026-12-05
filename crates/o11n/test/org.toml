@@ -82,16 +82,27 @@ principal.hasPublicKey = false
 
 [service.vllm]
 
-[service.vllm.hosts.testhost.servers.chat]
+[service.vllm.library.qwen3-8b]
 model = "Qwen/Qwen3-8B"
+
+[service.vllm.library.qwen3-8b-long]
+model = "Qwen/Qwen3-8B"
+extraArgs = ["--max-model-len=32768"]
+
+[service.vllm.library.gpt-oss-20b]
+model = "openai/gpt-oss-20b"
+
+[service.vllm.library.local]
+model = "/nix/store/00000000000000000000000000000000-model"
+
+[service.vllm.hosts.testhost.servers.chat]
+serves = "qwen3-8b"
 port = 12009
 
-[service.vllm.hosts.testhost.servers.chat-long]
-model = "Qwen/Qwen3-8B"
+[service.vllm.hosts.testhost.servers.qwen3-8b-long]
 port = 12010
 
 [service.vllm.hosts.testhost.servers.local]
-model = "/nix/store/00000000000000000000000000000000-model"
 port = 12011
 
 [domain."example.com"]

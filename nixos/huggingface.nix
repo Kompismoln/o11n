@@ -1,6 +1,6 @@
-# nixos/huggingface.nix
 {
   config,
+  org,
   pkgs,
   ...
 }:
@@ -15,6 +15,12 @@ in
 {
 
   config = {
+    sops.secrets."huggingface/hf-token" = {
+      inherit (org.store.huggingface.secrets) sopsFile;
+      owner = "huggingface";
+      group = "huggingface";
+    };
+
     environment.systemPackages =
       let
         huggingface-cli = pkgs.writeShellScriptBin "huggingface-cli" ''

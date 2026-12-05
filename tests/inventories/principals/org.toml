@@ -4,9 +4,11 @@ prefix = "fd12:3456:7890"
 prefix4 = "10.0"
 timezone = "Europe/Stockholm"
 locale = "en_US"
+root-identities = ["root-1"]
 
 [store.huggingface]
 id = 0
+grants = ["host:inference-server"]
 
 [role.inference-server]
 services = [
@@ -37,3 +39,5 @@ roles = [
 ]
 system = "x86_64-linux"
 stateVersion = "25.11"
+
+[root.1]

@@ -147,6 +147,10 @@ enum Command {
     /// A host's keys, on the host.
     #[command(subcommand)]
     Host(HostCommand),
+    /// Writes, for the Hugging Face model of each entry of service.vllm.library named, or of every one, the commit
+    /// the Hub's main is at as library/models--<org>--<name>/refs/main, and its chat template at that commit beside
+    /// it.
+    Models { entries: Vec<String> },
     /// Runs the command as the entity: its identity as sops', its ssh-key in an ssh-agent of its own.
     As {
         id: String,
@@ -437,9 +441,6 @@ enum HostCommand {
     /// Writes the host's facts as hosts/<host>/facter.json, as nixos-facter has them on the host, run there as root
     /// by service-nix-switch.
     Facts { id: String },
-    /// Writes, for each Hugging Face model the host's vllm servers serve, the commit the Hub's main is at as
-    /// hosts/<host>/details/models--<org>--<name>/refs/main, and its chat template at that commit beside it.
-    Models { id: String },
 }
 
 #[derive(Debug)]
@@ -629,8 +630,8 @@ fn act(org: &Org, command: Command) -> Result<(), Error> {
             HostCommand::Revoke { id, key, slot } => org.revoke_on_host(&id, &key, slot)?,
             HostCommand::PullSshKey { id } => org.pull_ssh_key(&id)?,
             HostCommand::Facts { id } => org.host_facts(&id)?,
-            HostCommand::Models { id } => org.host_models(&id)?,
         },
+        Command::Models { entries } => org.models(&entries)?,
         Command::As { id, command } => org.run_as(&id, &command)?,
         Command::Ssh {
             id,

@@ -24,8 +24,16 @@ let
     user = "vllm";
     inherit (settings) report;
     servers = lib.mapAttrs (
-      name: server:
+      name: attached:
       let
+        entry = org.service.vllm.library.${attached.serves};
+        server =
+          entry
+          // attached
+          // {
+            extraArgs = entry.extraArgs ++ attached.extraArgs;
+            environment = entry.environment // attached.environment;
+          };
         nixpkgs = if server.nixpkgs == null then pkgs.path else inputs.${server.nixpkgs};
         importWith =
           config:
@@ -71,6 +79,10 @@ let
       server
       // {
         inherit name nixpkgs;
+        argSources = {
+          "service.vllm.library.${attached.serves}" = entry.extraArgs;
+          "service.vllm.hosts.${host.name}.servers.${name}" = attached.extraArgs;
+        };
         pkgs = serverPkgs;
         package =
           if settings.cudaCapabilities == null then serverPkgs.vllm else forCards settings.cudaCapabilities;
@@ -166,11 +178,9 @@ let
       null;
 
   # Fact: the options a server's extraArgs set, as vLLM reads them: `--a_b=c` sets `--a-b`.
-  extraOptions =
-    serverCfg:
-    map (
-      arg: lib.head (lib.splitString "=" (builtins.replaceStrings [ "_" ] [ "-" ] arg))
-    ) serverCfg.extraArgs;
+  extraOptions = map (
+    arg: lib.head (lib.splitString "=" (builtins.replaceStrings [ "_" ] [ "-" ] arg))
+  );
 
   hostGroups = lib.unique (
     [ hostUser.group ]
@@ -272,6 +282,7 @@ let
         inherit (servers.${server}) argv environment;
         host = bound serverCfg.host;
         inherit (serverCfg)
+          serves
           port
           model
           revision
@@ -334,28 +345,38 @@ in
     );
 
     assertions = lib.concatLists (
-      lib.mapAttrsToList (server: serverCfg: [
-        {
-          assertion = isLocal serverCfg.model -> inStore serverCfg.model;
-          message = "service.vllm.hosts.${host.name}.servers.${server}.model must be a Hugging Face model ID or a path in the Nix store, not a path on the host.";
-        }
-        {
-          assertion = !isLocal serverCfg.model -> isCommit serverCfg.revision;
-          message = "service.vllm.hosts.${host.name}.servers.${server}.revision must be a commit hash: a branch or tag moves when the Hugging Face cache is updated.";
-        }
-        {
-          assertion = inStore "${serverCfg.chatTemplate}";
-          message = "service.vllm.hosts.${host.name}.servers.${server}.chatTemplate must be in the Nix store, not a file on the host.";
-        }
-        {
-          assertion = !lib.elem "--chat-template" (extraOptions serverCfg);
-          message = "service.vllm.hosts.${host.name}.servers.${server}.extraArgs must not set --chat-template: set chatTemplate, which the report covers.";
-        }
-        {
-          assertion = !lib.elem "--trust-request-chat-template" (extraOptions serverCfg);
-          message = "service.vllm.hosts.${host.name}.servers.${server}.extraArgs must not set --trust-request-chat-template: it lets a request replace the chat template.";
-        }
-      ]) cfg.servers
+      lib.mapAttrsToList (
+        _: serverCfg:
+        let
+          entry = "service.vllm.library.${serverCfg.serves}";
+        in
+        [
+          {
+            assertion = isLocal serverCfg.model -> inStore serverCfg.model;
+            message = "${entry}.model must be a Hugging Face model ID or a path in the Nix store, not a path on the host.";
+          }
+          {
+            assertion = !isLocal serverCfg.model -> isCommit serverCfg.revision;
+            message = "${entry}.revision must be a commit hash: a branch or tag moves when the Hugging Face cache is updated.";
+          }
+          {
+            assertion = inStore "${serverCfg.chatTemplate}";
+            message = "${entry}.chatTemplate must be in the Nix store, not a file on the host.";
+          }
+        ]
+        ++ lib.concatLists (
+          lib.mapAttrsToList (source: args: [
+            {
+              assertion = !lib.elem "--chat-template" (extraOptions args);
+              message = "${source}.extraArgs must not set --chat-template: set ${entry}.chatTemplate, which the report covers.";
+            }
+            {
+              assertion = !lib.elem "--trust-request-chat-template" (extraOptions args);
+              message = "${source}.extraArgs must not set --trust-request-chat-template: it lets a request replace the chat template.";
+            }
+          ]) serverCfg.argSources
+        )
+      ) cfg.servers
     );
 
     systemd.tmpfiles.rules =
@@ -407,6 +428,7 @@ in
               HF_HOME = huggingface.home;
               HF_HUB_CACHE = huggingface.repo;
               HF_HUB_DISABLE_PROGRESS_BARS = "1";
+              HF_TOKEN_PATH = config.sops.secrets."huggingface/hf-token".path;
             };
 
             # Policy: started rather than run to its end by a switch or a boot, which tens of GB would hold up.

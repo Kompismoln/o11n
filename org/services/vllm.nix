@@ -1,65 +1,18 @@
 {
   context,
   lib,
-  name,
   ...
 }:
 let
-  host = name;
-
   server =
-    { config, ... }:
-    let
-      # Fact: the org keeps a model's refs/main and chat_template.jinja from the host's Hugging Face cache here.
-      details = "hosts/${host}/details/models--${lib.replaceStrings [ "/" ] [ "--" ] config.model}";
-
-      # Policy: a file the store holds on its own, as a path in the org's files is, rather than a place in the org's
-      # tree, whose every change would change the server.
-      own =
-        path:
-        builtins.path {
-          inherit path;
-          name = builtins.unsafeDiscardStringContext (baseNameOf path);
-        };
-    in
+    { name, ... }:
     {
       options = {
-        nixpkgs = lib.mkOption {
-          description = "the org's input whose nixpkgs the server's vllm comes from, or null for the host's";
-          type = lib.types.nullOr lib.types.str;
-          default = null;
-        };
-        model = lib.mkOption {
-          description = "the Hugging Face model ID the server serves";
-          type = lib.types.str;
-        };
-        revision = lib.mkOption {
-          description = "the model's commit in the host's Hugging Face cache";
-          type = lib.types.nullOr lib.types.str;
-          default =
-            let
-              ref = "${context.path}/${details}/refs/main";
-            in
-            if builtins.pathExists ref then builtins.readFile ref else null;
-          defaultText = lib.literalMD "the org's `hosts/<host>/details/models--<org>--<name>/refs/main`, if it exists";
-        };
-        chatTemplate = lib.mkOption {
-          description = "the chat template the server uses for every request, by the path of a file in the org";
-          type = context.types.orgFile;
-          default = "${details}/chat_template.jinja";
-          apply = own;
-          defaultText = lib.literalMD "the org's `hosts/<host>/details/models--<org>--<name>/chat_template.jinja`";
-        };
-        harmony = lib.mkOption {
-          description = "whether vLLM renders the model's chat with Harmony, which reads tiktoken's encodings, as it does gpt-oss's";
-          type = lib.types.bool;
-          default = lib.hasPrefix "openai/gpt-oss-" config.model;
-          defaultText = lib.literalMD "whether `model` is one of `openai/gpt-oss-*`";
-        };
-        servedModelNames = lib.mkOption {
-          description = "the names the server answers to";
-          type = lib.types.listOf lib.types.str;
-          default = [ ];
+        serves = lib.mkOption {
+          description = "the entry of service.vllm.library the server serves";
+          type = lib.types.enum (lib.attrNames (context.spec.service.vllm.library or { }));
+          default = name;
+          defaultText = lib.literalMD "the server's name";
         };
         host = lib.mkOption {
           description = "the loopback address the server binds to, or any other to serve the host's vpns, on each of the host's addresses there";
@@ -71,12 +24,12 @@ let
           type = lib.types.port;
         };
         extraArgs = lib.mkOption {
-          description = "vllm serve's further arguments";
+          description = "vllm serve's further arguments on the host, after its entry's";
           type = lib.types.listOf lib.types.str;
           default = [ ];
         };
         environment = lib.mkOption {
-          description = "the server's further environment";
+          description = "the server's further environment on the host, over its entry's";
           type = lib.types.attrsOf lib.types.str;
           default = { };
         };
@@ -110,7 +63,7 @@ in
       };
     };
     servers = lib.mkOption {
-      description = "the vllm servers on the host, by name";
+      description = "the vllm servers on the host, by name, each an entry of service.vllm.library attached to the host";
       type = lib.types.attrsOf (lib.types.submodule server);
       default = { };
     };

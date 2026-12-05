@@ -87,6 +87,8 @@ let
     })
   '';
 
+  # Fact: a server's settings, its entry's and its own on the host, as a library entry of its name that the host
+  # attaches; `onHost` holds the host's own extraArgs and environment.
   server =
     attrs:
     {
@@ -98,13 +100,36 @@ let
       extraArgs = [ ];
       environment = { };
       allowedGPUs = [ 0 ];
+      onHost = { };
     }
     // attrs;
+
+  attached = [
+    "host"
+    "port"
+    "allowedGPUs"
+    "onHost"
+  ];
 
   evalHost =
     settings:
     evalNixosModule [
       ../../nixos/services/vllm.nix
+      {
+        # Duplication: as tests/nixos/keycloak.nix stands in for sops-nix.
+        options.sops.secrets = lib.mkOption {
+          type = lib.types.attrsOf (
+            lib.types.submodule (
+              { name, ... }:
+              {
+                freeformType = lib.types.attrsOf lib.types.anything;
+                options.path = lib.mkOption { default = "/run/secrets/${name}"; };
+              }
+            )
+          );
+          default = { };
+        };
+      }
       {
         _module.args = {
           host = {
@@ -125,7 +150,22 @@ let
           };
           org = {
             vpn.wg0.interface = "wg0";
-            service.vllm.hosts.testhost = settings;
+            store.huggingface.secrets.sopsFile = "/org/enc/store-huggingface.yaml";
+            service.vllm = {
+              library = lib.mapAttrs (_: server: removeAttrs server attached) settings.servers;
+              hosts.testhost = settings // {
+                servers = lib.mapAttrs (
+                  name: server:
+                  {
+                    serves = name;
+                    extraArgs = [ ];
+                    environment = { };
+                  }
+                  // lib.getAttrs (lib.remove "onHost" attached) server
+                  // server.onHost
+                ) settings.servers;
+              };
+            };
           };
         };
 
@@ -226,6 +266,7 @@ let
         "--chat-template=/srv/templates/local.jinja"
         "--trust_request_chat_template"
       ];
+      onHost.extraArgs = [ "--chat-template=/srv/templates/host.jinja" ];
     };
   };
 
@@ -259,6 +300,24 @@ let
       model = "Qwen/Qwen3-8B";
       revision = commit;
       chatTemplate = template;
+    };
+  };
+
+  tunedCfg = eval {
+    chat = server {
+      port = 8000;
+      model = "Qwen/Qwen3-8B";
+      revision = commit;
+      chatTemplate = template;
+      extraArgs = [ "--max-num-seqs=4" ];
+      environment = {
+        A = "entry";
+        B = "entry";
+      };
+      onHost = {
+        extraArgs = [ "--max-num-seqs=2" ];
+        environment.B = "host";
+      };
     };
   };
 
@@ -297,18 +356,31 @@ in
   test_vllm_model_inputs_pinned = {
     expr = map (assertion: assertion.message) (
       lib.filter (
-        assertion:
-        !assertion.assertion && lib.hasPrefix "service.vllm.hosts.testhost.servers." assertion.message
+        assertion: !assertion.assertion && lib.hasPrefix "service.vllm." assertion.message
       ) unpinnedCfg.assertions
     );
     expected = [
-      "service.vllm.hosts.testhost.servers.branch.revision must be a commit hash: a branch or tag moves when the Hugging Face cache is updated."
-      "service.vllm.hosts.testhost.servers.default.revision must be a commit hash: a branch or tag moves when the Hugging Face cache is updated."
-      "service.vllm.hosts.testhost.servers.host.model must be a Hugging Face model ID or a path in the Nix store, not a path on the host."
-      "service.vllm.hosts.testhost.servers.host.chatTemplate must be in the Nix store, not a file on the host."
-      "service.vllm.hosts.testhost.servers.overriding.extraArgs must not set --chat-template: set chatTemplate, which the report covers."
-      "service.vllm.hosts.testhost.servers.overriding.extraArgs must not set --trust-request-chat-template: it lets a request replace the chat template."
+      "service.vllm.library.branch.revision must be a commit hash: a branch or tag moves when the Hugging Face cache is updated."
+      "service.vllm.library.default.revision must be a commit hash: a branch or tag moves when the Hugging Face cache is updated."
+      "service.vllm.library.host.model must be a Hugging Face model ID or a path in the Nix store, not a path on the host."
+      "service.vllm.library.host.chatTemplate must be in the Nix store, not a file on the host."
+      "service.vllm.hosts.testhost.servers.overriding.extraArgs must not set --chat-template: set service.vllm.library.overriding.chatTemplate, which the report covers."
+      "service.vllm.library.overriding.extraArgs must not set --chat-template: set service.vllm.library.overriding.chatTemplate, which the report covers."
+      "service.vllm.library.overriding.extraArgs must not set --trust-request-chat-template: it lets a request replace the chat template."
     ];
+  };
+
+  # Policy: a host's own arguments for a server follow its entry's, and its own environment goes over its entry's.
+  test_vllm_host_settings_after_entry = {
+    expr = {
+      argv = lib.hasSuffix "'--revision=${commit}' '--chat-template=${template}' '--max-num-seqs=4' '--max-num-seqs=2'" tunedCfg.containers.vllm-chat.config.systemd.services.vllm.serviceConfig.ExecStart;
+      inherit (tunedCfg.containers.vllm-chat.config.systemd.services.vllm.environment) A B;
+    };
+    expected = {
+      argv = true;
+      A = "entry";
+      B = "host";
+    };
   };
 
   test_vllm_container_home = {
@@ -496,6 +568,7 @@ in
       {
         inherit (download) wantedBy onSuccess;
         inherit (download.serviceConfig) Type User;
+        inherit (download.environment) HF_TOKEN_PATH;
         inherit (download.unitConfig) ConditionPathExists;
         downloads = lib.all (part: lib.hasInfix part download.script) [
           "/bin/hf download Qwen/Qwen3-8B"
@@ -511,6 +584,7 @@ in
       onSuccess = [ "container@vllm-chat.service" ];
       Type = "exec";
       User = "huggingface";
+      HF_TOKEN_PATH = "/run/secrets/huggingface/hf-token";
       ConditionPathExists = "!/srv/models/downloaded/models--Qwen--Qwen3-8B/${commit}";
       downloads = true;
       chat = "/srv/models/downloaded/models--Qwen--Qwen3-8B/${commit}";
