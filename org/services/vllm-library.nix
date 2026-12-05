@@ -5,8 +5,8 @@
   ...
 }:
 let
-  # Fact: the org keeps a model's refs/main and chat_template.jinja from the Hub here, named as a Hugging Face cache
-  # names it.
+  # Dependency: crates/o11n/src/models.rs writes a model's refs/main and chat_template.jinja here, named as a Hugging
+  # Face cache names it.
   details = "library/models--${lib.replaceStrings [ "/" ] [ "--" ] config.model}";
 
   # Policy: a file the store holds on its own, as a path in the org's files is, rather than a place in the org's
