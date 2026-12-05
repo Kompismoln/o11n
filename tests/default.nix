@@ -2,6 +2,7 @@
   pkgs,
   o11nLib,
   gate,
+  location,
   o11n,
   o11n-dev,
 }:
@@ -794,8 +795,9 @@ in
     // portalChecks
     // systemChecks
     // {
-      # Fact: its build runs its tests and clippy.
+      # Fact: their builds run their tests and clippy.
       build-gate = gate;
+      build-location = location;
     };
 }
 // lib.mapAttrs (name: check: if lib.isDerivation check then { ${name} = check; } else check) (

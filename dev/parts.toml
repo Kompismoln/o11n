@@ -212,6 +212,19 @@ code = [
   "tests/vm/searxng.nix",
 ]
 
+[parts.location]
+stage = "drafted"
+layer = "domain"
+doc = "docs/parts/location.md"
+code = [
+  "crates/location",
+  "nixos/apps/location.nix",
+  "org/apps/location.nix",
+  "packages/location.nix",
+  "tests/nixos/location.nix",
+  "tests/vm/location.nix",
+]
+
 [parts.assistant]
 stage = "drafted"
 layer = "ux"

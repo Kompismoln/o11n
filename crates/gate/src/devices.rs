@@ -70,11 +70,11 @@ impl Devices {
         })
     }
 
-    pub fn find(&self, user: &str, password: &str) -> Option<&Device> {
+    pub fn find(&self, user: Option<&str>, password: &str) -> Option<&Device> {
         let hash = hash(password);
         self.list
             .iter()
-            .find(|device| device.hash == hash && device.user == user)
+            .find(|device| device.hash == hash && user.is_none_or(|user| device.user == user))
     }
 
     pub fn of<'a>(&'a self, user: &'a str) -> impl Iterator<Item = &'a Device> {

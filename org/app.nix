@@ -23,6 +23,7 @@
       // lib.optionalAttrs (
         lib.elem config.kind [
           "chat"
+          "location"
           "photos"
         ]
         || config.kind == "drive" && config.keycloak != null

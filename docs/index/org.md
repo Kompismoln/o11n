@@ -144,8 +144,8 @@ canonical name on internet
 
 ### `app.<name>.kind`
 
-`org/app.nix` · null or one of "chat", "django", "drive", "jitsi", "keycloak", "mail", "mobilizon", "photos", "portal",
-"rolf", "status", "wordpress"
+`org/app.nix` · null or one of "chat", "django", "drive", "jitsi", "keycloak", "location", "mail", "mobilizon",
+"photos", "portal", "rolf", "status", "wordpress"
 
 Default: `null`
 
