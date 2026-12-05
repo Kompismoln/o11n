@@ -27,19 +27,13 @@ models = [
 
 - Open WebUI reaches a server over the first of the chat's host's vpns that the server's host is on, at the server
   host's address there, which a server on any address but loopback is served at; a server that isn't, or one on a host
-<<<<<<< signed
-  the chat's shares no vpn with, or one that isn't there, fails evaluation.
-=======
   the chat's shares no vpn with, or one that isn't there, fails evaluation (`lib/vllm-models.nix`, `lib/served.nix`,
   which an editor's models and a SearXNG go through too, `docs/parts/assistant.md`, `docs/parts/search.md`).
->>>>>>> @stamp
 - It offers a server's model, or the first of its `servedModelNames` when those don't have it, as vLLM answers to those
   alone, and lists it without asking the server, so that a server that's down leaves the others' listed.
 - Each user may chat with each model, and Open WebUI asks no Ollama.
 - A server takes the context its `--max-model-len` allows: a chat that outgrows it fails with what vLLM says.
 
-<<<<<<< signed
-=======
 ## Web search
 
 With `webSearch = true`, each user turns web search on for a chat, in the chat's integrations, as the realm's users may
@@ -54,7 +48,6 @@ searches.
   of them its embedding model ranks closest to the query. It follows redirects (`AIOHTTP_CLIENT_ALLOW_REDIRECTS`), for
   everything it fetches, and checks the address of each connection, a redirect's included, as it does a page's.
 
->>>>>>> @stamp
 ## Login
 
 The gate's client is confidential, with the app's `oidc-secret`, with PKCE, and returns to the gate's `/gate/callback`;
@@ -87,13 +80,9 @@ admin pages changing nothing that lasts:
 - no version check, no telemetry, and no sharing with the community
 - its `WEBUI_SECRET_KEY` is the app's `secret-key`.
 
-<<<<<<< signed
-Open WebUI's licence is nixpkgs' unfree, which the host allows (`nixos/unfree.nix`), so its host builds it.
-=======
 Open WebUI's licence is nixpkgs' unfree, which the host allows (`nixos/unfree.nix`), so its host builds it. It runs with
 mcp 1.27.2, as Open WebUI 0.12.3 pins it, rather than nixpkgs' mcp 2, which nixpkgs' package builds with as it relaxes
 its dependencies, and which it fails to start with.
->>>>>>> @stamp
 
 ## State
 
