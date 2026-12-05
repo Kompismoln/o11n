@@ -33,6 +33,8 @@ chat's do (`docs/parts/chat.md`, "Models"):
 
 ## Web search
 
-CodeCompanion's `web_search` tool searches DuckDuckGo, with no key, from the home's host, and its `fetch_webpage` tool
-reads a page with `markitdown`, which the home has; a chat uses them as it's given them, with `@{web_search}` and
-`@{fetch_webpage}`.
+CodeCompanion's `web_search` tool searches with the SearXNG of the host the home's `search` names
+(`docs/parts/search.md`), as the five results it ranks first, or, without one, DuckDuckGo, from the home's host, and its
+`fetch_webpage` tool reads a page with `markitdown`, which the home has. A chat uses them as it's given them, with
+`@{web_search}` and `@{fetch_webpage}`. CodeCompanion has no adapter for SearXNG, so the home has one of its own, which
+asks SearXNG for JSON (`home/org/codecompanion.nix`); a home that searches and chats with no model fails evaluation.

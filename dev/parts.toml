@@ -198,7 +198,19 @@ code = ["nixos/apps/photos.nix", "org/apps/photos.nix", "tests/vm/photos.nix"]
 stage = "drafted"
 layer = "domain"
 doc = "docs/parts/chat.md"
-code = ["lib/vllm-models.nix", "nixos/apps/chat.nix", "org/apps/chat.nix", "tests/nixos/chat.nix"]
+code = ["lib/served.nix", "lib/vllm-models.nix", "nixos/apps/chat.nix", "org/apps/chat.nix", "tests/nixos/chat.nix"]
+
+[parts.search]
+stage = "drafted"
+layer = "domain"
+doc = "docs/parts/search.md"
+code = [
+  "lib/searxng.nix",
+  "nixos/services/searxng.nix",
+  "org/services/searxng.nix",
+  "tests/nixos/searxng.nix",
+  "tests/vm/searxng.nix",
+]
 
 [parts.assistant]
 stage = "drafted"

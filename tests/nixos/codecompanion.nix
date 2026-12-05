@@ -9,6 +9,20 @@ let
       "wg0"
       "wg1"
     ];
+    service.searxng.hosts = {
+      gpu = {
+        host = "::";
+        port = 12020;
+      };
+      elsewhere = {
+        host = "::";
+        port = 12020;
+      };
+      pelle = {
+        host = "127.0.0.1";
+        port = 12020;
+      };
+    };
     service.vllm.hosts = {
       gpu.servers.big = {
         model = "example/Big-27B";
@@ -55,7 +69,10 @@ let
 
   # Duplication: as tests/nixos/chat.nix stands in for sops-nix, this stands in for home-manager and nixvim.
   eval =
-    models:
+    {
+      models,
+      search ? null,
+    }:
     (lib.evalModules {
       modules = [
         ../../home/org/codecompanion.nix
@@ -79,7 +96,8 @@ let
             home = {
               name = "alice@pelle";
               hostname = "pelle";
-              inherit models;
+              username = "alice";
+              inherit models search;
             };
           };
         }
@@ -90,16 +108,20 @@ let
     cfg:
     map (assertion: assertion.message) (lib.filter (assertion: !assertion.assertion) cfg.assertions);
 
-  cfg = eval [
-    {
-      host = "gpu";
-      server = "big";
-    }
-    {
-      host = "pelle";
-      server = "small";
-    }
-  ];
+  big = {
+    host = "gpu";
+    server = "big";
+  };
+
+  cfg = eval {
+    models = [
+      big
+      {
+        host = "pelle";
+        server = "small";
+      }
+    ];
+  };
   inherit (cfg.programs.nixvim.plugins.codecompanion) settings;
   lua = name: settings.adapters.http.${name}.__raw;
 in
@@ -147,19 +169,83 @@ in
   };
 
   test_codecompanion_is_left_out_without_models = {
-    expr = (eval [ ]).programs.nixvim.plugins.codecompanion;
+    expr = (eval { models = [ ]; }).programs.nixvim.plugins.codecompanion;
     expected = { };
   };
 
   test_codecompanion_shares_a_vpn_with_each_server = {
-    expr = failed (eval [
-      {
-        host = "elsewhere";
-        server = "big";
-      }
-    ]);
+    expr = failed (eval {
+      models = [
+        {
+          host = "elsewhere";
+          server = "big";
+        }
+      ];
+    });
     expected = [
       "home alice@pelle chats with elsewhere's big, but pelle shares no vpn with elsewhere: add one of elsewhere's vpns to [host.pelle] vpns."
+    ];
+  };
+
+  # Policy: the editor searches with the SearXNG it names, on the first vpn its host shares with the home's.
+  test_codecompanion_searches_with_searxng =
+    let
+      searching = eval {
+        models = [ big ];
+        search = "gpu";
+      };
+      inherit (searching.programs.nixvim.plugins.codecompanion) settings;
+    in
+    {
+      expr = {
+        adapter = settings.interactions.chat.tools.web_search.opts.adapter;
+        url = lib.hasInfix ''env = { url = "http://10.0.2.14:12020" }'' settings.adapters.http.searxng.__raw;
+        failed = failed searching;
+        withoutSearch = cfg.programs.nixvim.plugins.codecompanion.settings.adapters.http ? searxng;
+      };
+      expected = {
+        adapter = "searxng";
+        url = true;
+        failed = [ ];
+        withoutSearch = false;
+      };
+    };
+
+  test_codecompanion_searches_with_what_it_can_reach = {
+    expr =
+      map
+        (
+          search:
+          failed (eval {
+            models = [ big ];
+            inherit search;
+          })
+        )
+        [
+          "none"
+          "elsewhere"
+          "pelle"
+        ];
+    expected = [
+      [
+        "home alice@pelle searches with none, which runs no searxng: give none a role with the searxng service, and its settings under [service.searxng.hosts.none]."
+      ]
+      [
+        "home alice@pelle searches with elsewhere, but pelle shares no vpn with elsewhere: add one of elsewhere's vpns to [host.pelle] vpns."
+      ]
+      [
+        "home alice@pelle searches with pelle, whose searxng serves loopback alone: set host = \"::\" under [service.searxng.hosts.pelle]."
+      ]
+    ];
+  };
+
+  test_codecompanion_searches_only_with_a_model = {
+    expr = failed (eval {
+      models = [ ];
+      search = "gpu";
+    });
+    expected = [
+      "home alice@pelle searches with gpu, but chats with no model: name the vLLM servers its editor chats with as models under [host.pelle.home.alice]."
     ];
   };
 }

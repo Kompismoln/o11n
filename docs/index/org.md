@@ -460,6 +460,14 @@ Default: `[ ]`
 
 roles the home has
 
+### `host.<name>.home.<name>.search`
+
+`org/home.nix` · null or impossible (empty enum)
+
+Default: `null`
+
+the host whose SearXNG the home's editor searches the web with, or null for DuckDuckGo, from the home's host
+
 ### `host.<name>.home.<name>.stateVersion`
 
 `org/home.nix` · null or string

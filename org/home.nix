@@ -32,6 +32,11 @@
       type = lib.types.listOf context.types.model.module;
       default = [ ];
     };
+    search = lib.mkOption {
+      description = "the host whose SearXNG the home's editor searches the web with, or null for DuckDuckGo, from the home's host";
+      type = lib.types.nullOr context.types.host.ref;
+      default = null;
+    };
     hostname = lib.mkOption {
       description = "host the home is on";
       type = lib.types.str;

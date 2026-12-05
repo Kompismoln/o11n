@@ -34,10 +34,18 @@ the org's vLLM servers the chat offers, in its order, each by its host and its n
 
 the keycloak realm of the gate's client, whose every user may chat
 
+### `app.<chat>.search`
+
+`org/apps/chat.nix` · null or impossible (empty enum)
+
+Default: `null`
+
+the host whose SearXNG a chat searches the web with, or null for DuckDuckGo, from the chat's host
+
 ### `app.<chat>.webSearch`
 
 `org/apps/chat.nix` · boolean
 
 Default: `false`
 
-whether a user may have a chat search the web with DuckDuckGo, which they turn on for each chat
+whether a user may have a chat search the web, which they turn on for each chat

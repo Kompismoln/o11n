@@ -25,9 +25,14 @@
       default = [ ];
     };
     webSearch = lib.mkOption {
-      description = "whether a user may have a chat search the web with DuckDuckGo, which they turn on for each chat";
+      description = "whether a user may have a chat search the web, which they turn on for each chat";
       type = lib.types.bool;
       default = false;
+    };
+    search = lib.mkOption {
+      description = "the host whose SearXNG a chat searches the web with, or null for DuckDuckGo, from the chat's host";
+      type = lib.types.nullOr context.types.host.ref;
+      default = null;
     };
     client = lib.mkOption {
       description = "the gate's client, which the keycloak app keeps in the realm, as Keycloak's admin API represents it";

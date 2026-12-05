@@ -183,6 +183,8 @@
 
               legacyPackages.vmTests.drop = import ./tests/vm/drop.nix { inherit pkgs; };
 
+              legacyPackages.vmTests.searxng = import ./tests/vm/searxng.nix { inherit pkgs; };
+
               legacyPackages.vmTests.smtp-guard = import ./tests/vm/smtp-guard.nix { inherit pkgs; };
 
               legacyPackages.vmTests.allotments = import ./tests/vm/allotments.nix { inherit pkgs; };

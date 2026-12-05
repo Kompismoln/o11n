@@ -6,32 +6,23 @@
   models,
 }:
 let
-  loopback =
-    address:
-    lib.elem address [
-      "127.0.0.1"
-      "::1"
-      "localhost"
-    ];
+  inherit (import ./served.nix { inherit lib org; }) loopback reach;
 
-  # Policy: a server is reached over the first of the host's vpns that its host is on, at its address there, which
-  # nixos/services/vllm.nix serves it at.
   resolved = map (
     model:
     let
       server = org.service.vllm.hosts.${model.host}.servers.${model.server} or null;
-      vpn = lib.findFirst (vpn: org.vpn.${vpn}.members ? ${model.host}) null vpns;
-      member = org.vpn.${vpn}.members.${model.host};
+      reached = reach {
+        inherit vpns;
+        inherit (model) host;
+        inherit (server) port;
+      };
     in
     {
       inherit (model) host;
       name = model.server;
-      inherit server vpn;
-      url =
-        if member.address != null then
-          "http://[${member.address}]:${toString server.port}"
-        else
-          "http://${member.address4}:${toString server.port}";
+      inherit server;
+      inherit (reached) vpn url;
       # Fact: vLLM answers to its served model names alone when it has any, and to its model otherwise.
       id =
         if server.servedModelNames == [ ] || lib.elem server.model server.servedModelNames then
