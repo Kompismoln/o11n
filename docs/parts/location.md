@@ -1,5 +1,3 @@
-<<<<<<< signed
-=======
 # Location
 
 A location app keeps where each user of a Keycloak realm has been, as their phones send it with OwnTracks or Overland,
@@ -104,4 +102,3 @@ says, the socket refused to any other user, and the backend's connection made an
 
 3. On the phone, with OwnTracks or Overland installed, a user of `kompismoln` goes to `https://maps.kompismoln.se`, logs
    in, and opens the app's link.
->>>>>>> @stamp
