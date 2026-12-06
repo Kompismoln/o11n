@@ -1,4 +1,9 @@
-{ config, host, ... }:
+{
+  config,
+  host,
+  lib,
+  ...
+}:
 let
   # Policy: pinned, so a nixpkgs update doesn't change the driver the vLLM containers run on; a new version only
   # takes effect after a reboot.
@@ -36,6 +41,22 @@ in
     nvidia.modesetting.enable = true;
     nvidia.package = config.boot.kernelPackages.nvidiaPackages.mkDriver drivers.${host.nvidiaDriver};
     graphics.enable = true;
+    # Fact: the driver forgets a power limit when it tears a card down, as it does when no client has it open;
+    # nvidia-persistenced keeps it open.
+    nvidia.nvidiaPersistenced = host.nvidiaPowerLimit != null;
+  };
+
+  # Policy: a limit removed from the host stays on its cards until it reboots.
+  systemd.services.nvidia-power-limit = lib.mkIf (host.nvidiaPowerLimit != null) {
+    description = "Limit the power of the NVIDIA cards";
+    wantedBy = [ "multi-user.target" ];
+    requires = [ "nvidia-persistenced.service" ];
+    after = [ "nvidia-persistenced.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${lib.getExe' config.hardware.nvidia.package.bin "nvidia-smi"} --power-limit=${toString host.nvidiaPowerLimit}";
+    };
   };
 
   services.xserver.videoDrivers = [ "nvidia" ];

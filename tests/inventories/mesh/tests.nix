@@ -41,6 +41,7 @@ let
           || lib.hasInfix "a mesh" assertion.message
           || lib.hasInfix "suffix" assertion.message
           || lib.hasInfix "listens on" assertion.message
+          || lib.hasInfix "nvidiaPowerLimit" assertion.message
         )
       ) config.assertions
     );
@@ -941,6 +942,14 @@ in
         vendor = "1234";
         monitors = 0;
       }
+    ];
+  };
+
+  # Policy: a power limit for NVIDIA cards fails a host that runs no NVIDIA driver.
+  test_nvidia_power_limit_without_driver = {
+    expr = failing { host.alpha.nvidiaPowerLimit = 180; } "alpha";
+    expected = [
+      "host.alpha.nvidiaPowerLimit: alpha runs no NVIDIA driver, as its facter report has no NVIDIA card and none of its roles is inference-server: unset nvidiaPowerLimit, or give it facts that have its card."
     ];
   };
 

@@ -59,6 +59,11 @@ in
       ];
       default = "595";
     };
+    nvidiaPowerLimit = lib.mkOption {
+      description = "the power limit in watts each of the host's NVIDIA cards runs at, within the range its firmware allows, or null for its default";
+      type = lib.types.nullOr lib.types.ints.positive;
+      default = null;
+    };
     hardwareReport = lib.mkOption {
       description = "hardware report method";
       type = lib.types.enum [

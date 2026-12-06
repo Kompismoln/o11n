@@ -39,5 +39,6 @@ roles = [
 ]
 system = "x86_64-linux"
 stateVersion = "25.11"
+nvidiaPowerLimit = 180
 
 [root.1]
