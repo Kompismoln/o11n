@@ -45,13 +45,10 @@ first, as the report has a monitor attached to a card (`org/host.nix`):
 
 - a host with an NVIDIA card runs NVIDIA's driver, its open kernel modules at the version `nixos/nvidia.nix` pins for
   its `nvidiaDriver`, the branch `"595"` by default or `"615"`, and not nouveau (`nixos/org/system.nix`)
-<<<<<<< signed
-=======
 - a host's `nvidiaPowerLimit`, in watts, null by default, limits each of its NVIDIA cards at boot and when it changes,
   with nvidia-persistenced, which keeps the driver from forgetting it, and stays on them until the host reboots once
   removed; a host that runs no NVIDIA driver, without an NVIDIA card in its facts or the inference-server role, fails
   evaluation with it (`nixos/nvidia.nix`)
->>>>>>> @stamp
 - on a host with more than one, Hyprland renders on the first, the one the monitors are on, and copies to the others, as
   udev links each at `/dev/dri/o11n-gpu-<index>` for `AQ_DRM_DEVICES` (`nixos/org/hyprland.nix`)
 - where the first is NVIDIA's, Hyprland draws the cursor itself, as NVIDIA's hardware cursor flickers and screen sharing
