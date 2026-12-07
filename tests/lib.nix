@@ -1,6 +1,15 @@
 { pkgs }:
 let
   inherit (pkgs) lib;
+
+  evalNixosModuleWith =
+    specialArgs: modules:
+    (import "${pkgs.path}/nixos/lib/eval-config.nix" {
+      inherit pkgs;
+      inherit (pkgs) lib;
+      system = pkgs.stdenv.hostPlatform.system;
+      inherit modules specialArgs;
+    }).config;
 in
 {
   callTests =
@@ -28,12 +37,6 @@ in
           exit 1
         '';
 
-  evalNixosModule =
-    modules:
-    (import "${pkgs.path}/nixos/lib/eval-config.nix" {
-      inherit pkgs;
-      inherit (pkgs) lib;
-      system = pkgs.stdenv.hostPlatform.system;
-      inherit modules;
-    }).config;
+  inherit evalNixosModuleWith;
+  evalNixosModule = evalNixosModuleWith { };
 }

@@ -42,7 +42,10 @@ in
       readOnly = true;
       default = "${name}-${
         lib.substring 0 7 (
-          if lib.hasPrefix "/" config.model then baseNameOf config.model else toString config.revision
+          if lib.hasPrefix "/" config.model then
+            builtins.unsafeDiscardStringContext (baseNameOf config.model)
+          else
+            toString config.revision
         )
       }";
       defaultText = lib.literalMD "`<name>-<revision>`, of the first 7 characters of its `revision`, or of the hash of its `model` in the store";

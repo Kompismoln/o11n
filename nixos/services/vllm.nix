@@ -19,6 +19,12 @@ let
 
   inherit (service) vpn;
   served = vpn != null && lib.elem vpn host.vpns;
+  vhosted =
+    served
+    && (
+      settings.report.enable
+      || lib.any (server: server.enable && server.run) (lib.attrValues settings.servers)
+    );
 
   # Policy: the weights of a model have one server in the org, as an importer of the reports keys them.
   enabled = lib.concatLists (
@@ -231,7 +237,6 @@ let
 
     python = missingPython serverCfg;
 
-    vpnAddress = host.network.${vpn}.principals."${service.handle}-${serverCfg.label}".address;
     url = if vpn == null then null else "http://${serverCfg.label}.${org.vpn.${vpn}.namespace}";
 
     argv = [
@@ -343,51 +348,51 @@ let
           "$@"
       ''
     );
-  # Policy: what reaches a server's address on the vpn is handed to its address on loopback, from that address, which
-  # its container lets in; the host would otherwise connect from an address of its vpns'. socat rather than
-  # systemd-socket-proxyd, which can't choose the address it connects from.
-  vpnSockets =
-    name: from: to:
+  # Policy: nginx hands what reaches a server's address on the vpn to its address on loopback, from that address, which
+  # its container lets in; nginx would otherwise connect from an address of the host's.
+  vhost =
+    principal: aliases: to:
+    let
+      member = host.network.${vpn}.principals.${principal};
+    in
     lib.optionalAttrs served {
-      sockets."${name}-vpn" = {
-        wantedBy = [ "sockets.target" ];
-        listenStreams = [ "[${from}]:${toString vpnPort}" ];
-        # Accommodating for the vpn, whose interface may come up after the socket: FreeBind binds the address anyway.
-        socketConfig.FreeBind = true;
-      };
-      services."${name}-vpn" = {
-        description = "${name} on ${vpn}";
-        requires = [ "${name}-vpn.socket" ];
-        after = [ "${name}-vpn.socket" ];
-        serviceConfig = {
-          DynamicUser = true;
-          ExecStart = "${lib.getExe pkgs.socat} ACCEPT-FD:3,fork TCP6:[${to}]:${toString port},bind=[${to}]";
+      ${member.fqdn} = {
+        serverAliases = map (alias: "${alias}.${org.vpn.${vpn}.namespace}") aliases;
+        listen = [
+          {
+            addr = "[${member.address}]";
+            port = vpnPort;
+          }
+        ];
+        locations."/" = {
+          proxyPass = "http://[${to}]:${toString port}";
+          extraConfig = ''
+            proxy_bind ${to};
+            proxy_buffering off;
+            proxy_read_timeout 600s;
+            client_max_body_size 0;
+            allow ${org.vpn.${vpn}.address};
+            deny all;
+          '';
         };
       };
     };
-  socketsOf = lib.foldl' lib.recursiveUpdate { } (
+  vhosts = lib.mkMerge (
     lib.mapAttrsToList (
-      server: serverCfg:
-      vpnSockets servers.${server}.container servers.${server}.vpnAddress serverCfg.address
+      _: serverCfg: vhost "${service.handle}-${serverCfg.label}" [ serverCfg.serves ] serverCfg.address
     ) running
-    ++ lib.optional cfg.report.enable (
-      vpnSockets "vllm-report" host.network.${vpn}.principals.${service.handle}.address
-        service.principal.bindAddress
-    )
+    ++ lib.optional cfg.report.enable (vhost service.handle [ ] service.principal.bindAddress)
   );
 in
 {
   imports = [
     ../huggingface.nix
     ../preserve-paths.nix
-  ];
+  ]
+  ++ lib.optional vhosted ../nginx.nix;
 
   config = {
-    networking.firewall.interfaces = lib.mkIf (socketsOf != { }) {
-      ${org.vpn.${vpn}.interface}.allowedTCPPorts = [ vpnPort ];
-    };
-
-    systemd.sockets = socketsOf.sockets or { };
+    services.nginx.virtualHosts = vhosts;
 
     assertions = [
       {
@@ -537,8 +542,7 @@ in
             ];
           };
         };
-      }
-      // socketsOf.services or { };
+      };
 
     containers = lib.mapAttrs' (
       server: serverCfg:

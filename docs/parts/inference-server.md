@@ -96,9 +96,9 @@ on its vpn (`org/vpn.nix`, `docs/parts/vpns.md`).
 - A server's address on the vpn is `<prefix>:fffe:<entry id>:<uid>:<id>`, of its entry's `id` and the service's, beside
   the `ffff` of the principals there, and it listens on port 8000 of `<loPrefix>:ffff:<entry id>:<uid>:<id>`, beside the
   0 of the principals' addresses on loopback, as the report does of the service's own, `<loPrefix>::<uid>:<id>`
-  (`org/services/vllm.nix`, `org/principal.nix`). A socket on port 80 of its address on the vpn, `vllm-<name>-vpn`,
-  hands what reaches it to its address on loopback, from that address, which is all its container lets in besides
-  `localhost`; a server that doesn't run has none.
+  (`org/services/vllm.nix`, `org/principal.nix`). nginx, on port 80 of its address on the vpn (`nixos/nginx.nix`), hands
+  what the vpn's addresses send there to its address on loopback, from that address, which is all its container lets in
+  besides `localhost`; a server that doesn't run has none.
 - A name on a vpn is one thing's: two servers of one entry, or an entry named as another thing on the vpn is, as a host,
   fail evaluation, as do two entries with one id.
 - The weights of a model, its `model` at its `revision`, have one server that's enabled in the org, as what imports the

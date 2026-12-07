@@ -8,7 +8,12 @@
 }:
 let
   inherit (pkgs) lib;
-  inherit (import ./lib.nix { inherit pkgs; }) callTests mkCheck evalNixosModule;
+  inherit (import ./lib.nix { inherit pkgs; })
+    callTests
+    mkCheck
+    evalNixosModule
+    evalNixosModuleWith
+    ;
 
   args = {
     inherit
@@ -16,6 +21,7 @@ let
       lib
       o11nLib
       evalNixosModule
+      evalNixosModuleWith
       ;
   };
 

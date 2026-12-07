@@ -1,7 +1,7 @@
 {
   pkgs,
   lib,
-  evalNixosModule,
+  evalNixosModuleWith,
 }:
 let
 
@@ -118,7 +118,10 @@ let
     name: server:
     "${name}-${
       lib.substring 0 7 (
-        if lib.hasPrefix "/" server.model then baseNameOf server.model else toString server.revision
+        if lib.hasPrefix "/" server.model then
+          builtins.unsafeDiscardStringContext (baseNameOf server.model)
+        else
+          toString server.revision
       )
     }";
   hex = id: lib.fixedWidthString 4 "0" (lib.toLower (lib.toHexString id));
@@ -136,113 +139,128 @@ let
         }
       ) settings.servers;
     in
-    evalNixosModule [
-      ../../nixos/services/vllm.nix
+    evalNixosModuleWith
       {
-        # Duplication: as tests/nixos/keycloak.nix stands in for sops-nix.
-        options.sops.secrets = lib.mkOption {
-          type = lib.types.attrsOf (
-            lib.types.submodule (
-              { name, ... }:
-              {
-                freeformType = lib.types.attrsOf lib.types.anything;
-                options.path = lib.mkOption { default = "/run/secrets/${name}"; };
+        host = {
+          name = "testhost";
+          vpns = [ "wg0" ];
+          network.wg0 = {
+            address = "fd00::9";
+            address4 = "10.0.0.9";
+            fqdn = "testhost.data.example.com";
+            principals = {
+              service-vllm = {
+                address = "fd00::ffff:9:3002:0002";
+                fqdn = "vllm-testhost.data.example.com";
+              };
+            }
+            // lib.mapAttrs' (
+              name: server:
+              lib.nameValuePair "service-vllm-${library.${name}.label}" {
+                address = onVpn server;
+                fqdn = "${library.${name}.label}.data.example.com";
               }
-            )
-          );
-          default = { };
+            ) settings.servers;
+          };
+        };
+        inputs = {
+          inherit
+            cards
+            pin
+            quack
+            stub
+            ;
+        };
+        org = {
+          contact = "admin@example.com";
+          vpn.wg0 = {
+            interface = "wg0";
+            namespace = "data.example.com";
+            address = "fd00::/64";
+          };
+          store.huggingface.secrets.sopsFile = "/org/enc/store-huggingface.yaml";
+          service.vllm = {
+            handle = "service-vllm";
+            vpn = settings.vpn or "wg0";
+            principal.bindAddress = "fd00:0:0:ffff::3002:0002";
+            inherit library;
+            hosts = {
+              testhost =
+                removeAttrs settings [
+                  "vpn"
+                  "others"
+                ]
+                // {
+                  servers = lib.mapAttrs (
+                    name: server:
+                    {
+                      serves = name;
+                      extraArgs = [ ];
+                      environment = { };
+                      address = loopback server;
+                    }
+                    // lib.getAttrs (lib.remove "onHost" attached) server
+                    // server.onHost
+                  ) settings.servers;
+                };
+            }
+            // settings.others or { };
+          };
         };
       }
-      {
-        _module.args = {
-          host = {
-            name = "testhost";
-            vpns = [ "wg0" ];
-            network.wg0 = {
-              address = "fd00::9";
-              address4 = "10.0.0.9";
-              principals = {
-                service-vllm.address = "fd00::ffff:9:3002:0002";
-              }
-              // lib.mapAttrs' (
-                name: server: lib.nameValuePair "service-vllm-${library.${name}.label}" { address = onVpn server; }
-              ) settings.servers;
-            };
+      [
+        ../../nixos/services/vllm.nix
+        {
+          # Duplication: as tests/nixos/keycloak.nix stands in for sops-nix.
+          options.sops.secrets = lib.mkOption {
+            type = lib.types.attrsOf (
+              lib.types.submodule (
+                { name, ... }:
+                {
+                  freeformType = lib.types.attrsOf lib.types.anything;
+                  options.path = lib.mkOption { default = "/run/secrets/${name}"; };
+                }
+              )
+            );
+            default = { };
           };
-          inputs = {
-            inherit
-              cards
-              pin
-              quack
-              stub
-              ;
+          # Duplication: as nixos/preserve.nix declares it, for nixos/nginx.nix.
+          options.o11n.preserve.directories = lib.mkOption {
+            type = lib.types.listOf lib.types.anything;
+            default = [ ];
           };
-          org = {
-            vpn.wg0 = {
-              interface = "wg0";
-              namespace = "data.example.com";
-            };
-            store.huggingface.secrets.sopsFile = "/org/enc/store-huggingface.yaml";
-            service.vllm = {
-              handle = "service-vllm";
-              vpn = settings.vpn or "wg0";
-              principal.bindAddress = "fd00:0:0:ffff::3002:0002";
-              inherit library;
-              hosts = {
-                testhost =
-                  removeAttrs settings [
-                    "vpn"
-                    "others"
-                  ]
-                  // {
-                    servers = lib.mapAttrs (
-                      name: server:
-                      {
-                        serves = name;
-                        extraArgs = [ ];
-                        environment = { };
-                        address = loopback server;
-                      }
-                      // lib.getAttrs (lib.remove "onHost" attached) server
-                      // server.onHost
-                    ) settings.servers;
-                  };
-              }
-              // settings.others or { };
-            };
-          };
-        };
-
-        users = {
+        }
+        {
           users = {
-            vllm = {
-              isSystemUser = true;
-              group = "vllm";
-              uid = 3002;
-              home = "/var/lib/vllm";
+            users = {
+              vllm = {
+                isSystemUser = true;
+                group = "vllm";
+                uid = 3002;
+                home = "/var/lib/vllm";
+              };
+              huggingface = {
+                isSystemUser = true;
+                group = "huggingface";
+                uid = 3001;
+                home = "/var/lib/huggingface";
+              };
             };
-            huggingface = {
-              isSystemUser = true;
-              group = "huggingface";
-              uid = 3001;
-              home = "/var/lib/huggingface";
+            groups = {
+              vllm.gid = 3002;
+              huggingface = {
+                gid = 3001;
+                members = [ "vllm" ];
+              };
             };
           };
-          groups = {
-            vllm.gid = 3002;
-            huggingface = {
-              gid = 3001;
-              members = [ "vllm" ];
-            };
-          };
-        };
 
-        hardware.nvidia.package = nvidia;
-        nixpkgs.config.allowUnfree = true;
+          hardware.nvidia.package = nvidia;
+          nixpkgs.config.allowUnfree = true;
 
-        system.stateVersion = lib.trivial.release;
-      }
-    ];
+          system.stateVersion = lib.trivial.release;
+        }
+      ];
 
   evalWith =
     report: servers:
@@ -446,9 +464,7 @@ in
     expected = [
       "container@vllm-chat"
       "container@vllm-local"
-      "vllm-chat-vpn"
       "vllm-download-chat"
-      "vllm-local-vpn"
     ];
   };
 
@@ -565,17 +581,23 @@ in
     };
   };
 
-  # Policy: a server and the report listen on loopback, each at an address of its own, which a socket at its own
-  # address on the vpn hands what reaches it to, from that address, and the container reaches nothing else.
+  # Policy: a server and the report listen on loopback, each at an address of its own, which nginx hands what reaches
+  # its own address on the vpn to, from that address, to the vpn alone, and the container reaches nothing else.
   test_vllm_on_vpn = {
     expr = {
-      sockets = lib.mapAttrs (_: socket: socket.listenStreams) {
-        inherit (servedCfg.systemd.sockets) vllm-chat-vpn vllm-report-vpn;
-      };
-      proxies = lib.mapAttrs (_: service: service.serviceConfig.ExecStart) {
-        inherit (servedCfg.systemd.services) vllm-chat-vpn vllm-report-vpn;
-      };
-      ports = servedCfg.networking.firewall.interfaces.wg0.allowedTCPPorts;
+      vhosts =
+        lib.mapAttrs
+          (_: vhost: {
+            inherit (vhost) serverAliases;
+            listen = map (listen: "${listen.addr}:${toString listen.port}") vhost.listen;
+            inherit (vhost.locations."/") proxyPass extraConfig;
+          })
+          (
+            removeAttrs servedCfg.services.nginx.virtualHosts [
+              "_"
+              "testhost.data.example.com"
+            ]
+          );
       server = lib.hasInfix "'--host=${loopback { id = 1; }}' '--port=8000'" servedCfg.containers.vllm-chat.config.systemd.services.vllm.serviceConfig.ExecStart;
       report = lib.hasSuffix "'--listen=fd00:0:0:ffff::3002:0002' '--port=8000'" servedCfg.systemd.services.vllm-report.serviceConfig.ExecStart;
       container = {
@@ -585,26 +607,45 @@ in
           ;
       };
     };
-    expected = {
-      sockets = {
-        vllm-chat-vpn = [ "[fd00::fffe:0001:3002:0002]:80" ];
-        vllm-report-vpn = [ "[fd00::ffff:9:3002:0002]:80" ];
+    expected =
+      let
+        location = to: {
+          proxyPass = "http://[${to}]:8000";
+          extraConfig = ''
+            proxy_bind ${to};
+            proxy_buffering off;
+            proxy_read_timeout 600s;
+            client_max_body_size 0;
+            allow fd00::/64;
+            deny all;
+          '';
+        };
+      in
+      {
+        vhosts = {
+          "chat-0123456.data.example.com" = {
+            serverAliases = [ "chat.data.example.com" ];
+            listen = [ "[fd00::fffe:0001:3002:0002]:80" ];
+          }
+          // location (loopback {
+            id = 1;
+          });
+          "vllm-testhost.data.example.com" = {
+            serverAliases = [ ];
+            listen = [ "[fd00::ffff:9:3002:0002]:80" ];
+          }
+          // location "fd00:0:0:ffff::3002:0002";
+        };
+        server = true;
+        report = true;
+        container = {
+          IPAddressAllow = [
+            "localhost"
+            "${loopback { id = 1; }}/128"
+          ];
+          IPAddressDeny = "any";
+        };
       };
-      proxies = {
-        vllm-chat-vpn = "${lib.getExe pkgs.socat} ACCEPT-FD:3,fork TCP6:[${loopback { id = 1; }}]:8000,bind=[${loopback { id = 1; }}]";
-        vllm-report-vpn = "${lib.getExe pkgs.socat} ACCEPT-FD:3,fork TCP6:[fd00:0:0:ffff::3002:0002]:8000,bind=[fd00:0:0:ffff::3002:0002]";
-      };
-      ports = [ 80 ];
-      server = true;
-      report = true;
-      container = {
-        IPAddressAllow = [
-          "localhost"
-          "${loopback { id = 1; }}/128"
-        ];
-        IPAddressDeny = "any";
-      };
-    };
   };
 
   # Policy: a server that isn't enabled isn't on the host at all, and one that doesn't run is built, downloaded and
@@ -612,7 +653,7 @@ in
   test_vllm_enable_and_run = {
     expr = {
       services = lib.filter (lib.hasInfix "vllm") (lib.attrNames latentCfg.systemd.services);
-      sockets = lib.filter (lib.hasInfix "vllm") (lib.attrNames latentCfg.systemd.sockets);
+      vhosts = lib.attrNames latentCfg.services.nginx.virtualHosts;
       containers = lib.attrNames latentCfg.containers;
       onSuccess = latentCfg.systemd.services.vllm-download-resting.onSuccess;
       reported = lib.mapAttrs (_: server: {
@@ -622,15 +663,15 @@ in
     expected = {
       services = [
         "container@vllm-chat"
-        "vllm-chat-vpn"
         "vllm-download-chat"
         "vllm-download-resting"
         "vllm-report"
-        "vllm-report-vpn"
       ];
-      sockets = [
-        "vllm-chat-vpn"
-        "vllm-report-vpn"
+      vhosts = [
+        "_"
+        "chat-0123456.data.example.com"
+        "testhost.data.example.com"
+        "vllm-testhost.data.example.com"
       ];
       containers = [ "vllm-chat" ];
       onSuccess = [ ];
