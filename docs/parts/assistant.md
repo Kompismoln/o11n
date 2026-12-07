@@ -18,9 +18,10 @@ alice.models = [
 `models` names the servers in its order, each by its host and its name under `service.vllm.hosts.<host>.servers`, as a
 chat's do (`docs/parts/chat.md`, "Models"):
 
-- The editor reaches a server over the first of the home's host's vpns that the server's host is on, the home's own
-  host's included, at its address there; a server that serves loopback alone, one on a host the home's shares no vpn
-  with, or one that isn't there, fails evaluation (`lib/vllm-models.nix`).
+- The editor reaches a server at the name of its entry's `label` on the service's vpn, the home's own host's included; a
+  home whose host isn't on that vpn, or doesn't reach the server's host there, or a server that isn't there, fails
+  evaluation (`lib/vllm-models.nix`). A server that isn't enabled, or doesn't run, is left out, and a home with none
+  left has no CodeCompanion.
 - Each is an adapter of CodeCompanion's `openai_compatible` named `<host>-<server>`, which asks for the name vLLM
   answers to and lists it without asking the server; CodeCompanion's own adapters, for hosted models, aren't offered.
 - The first is the adapter of each of CodeCompanion's interactions, its chat, its inline edits, its command line and

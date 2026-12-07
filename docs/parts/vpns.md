@@ -55,6 +55,10 @@ dns = []
 On a vpn without `dns`, as a mesh, each host has in `/etc/hosts` the names on it of itself and of those it reaches,
 their services' included (`nixos/org/wireguard.nix`).
 
+A service's settings on a host may put more on the vpn it serves on, at an address of its own and with further names, as
+vLLM's servers (`docs/parts/inference-server.md`, "On the vpn"), which `/etc/hosts` and the name servers have as they
+have a host's. A name is one member's on a vpn: one that two would have fails evaluation (`org/vpn.nix`).
+
 On a vpn with `dns`, its name servers answer for its `namespace` alone: each host's link on it has the namespace as
 resolved's routing domain, `~<namespace>`, so resolved asks them nothing else, and asks no other server for it. A host
 whose kresd runs, as a vpn's name server or the mail server's resolver, has kresd ask each other vpn it's on for that

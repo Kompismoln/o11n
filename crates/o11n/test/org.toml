@@ -97,13 +97,12 @@ model = "/nix/store/00000000000000000000000000000000-model"
 
 [service.vllm.hosts.testhost.servers.chat]
 serves = "qwen3-8b"
-port = 12009
 
 [service.vllm.hosts.testhost.servers.qwen3-8b-long]
-port = 12010
+enable = false
 
 [service.vllm.hosts.testhost.servers.local]
-port = 12011
+run = false
 
 [domain."example.com"]
 mailbox = true

@@ -135,7 +135,7 @@ in
       defaultText = lib.literalExpression ''"''${name}-key"'';
     };
     members = lib.mkOption {
-      description = "what has an address in the vpn, by its name there: each host on it, and each service that serves on it, on each of those hosts it's on";
+      description = "what has an address in the vpn, by its name there: each host on it, each service that serves on it, on each of those hosts it's on, and what the service's settings on such a host add";
       readOnly = true;
       type = lib.types.attrsOf (
         lib.types.submodule {
@@ -160,6 +160,11 @@ in
               description = "the member's name";
               type = lib.types.str;
             };
+            aliases = lib.mkOption {
+              description = "the member's further names";
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+            };
             key = lib.mkOption {
               description = "the member's own wireguard key, which only a host has";
               type = lib.types.nullOr lib.types.str;
@@ -176,45 +181,77 @@ in
           services = lib.filter (service: service.vpn == config.name && service.principal != null) (
             lib.attrValues context.org.service
           );
+          members =
+            map (host: {
+              inherit (host) name;
+              value = {
+                id = host.handle;
+                host = host.name;
+                address = "${config.prefix}::${host.ids.hex4}";
+                address4 = "${config.prefix4}.${host.ids.str}";
+                fqdn = "${host.name}.${config.namespace}";
+                inherit (config) key;
+                port =
+                  if mesh then
+                    config.port + host.ids.int
+                  else if host.name == config.gateway then
+                    config.port
+                  else
+                    null;
+              };
+            }) hosts
+            ++ lib.concatMap (
+              service:
+              map
+                (host: {
+                  name = "${service.name}-${host.name}";
+                  value = {
+                    id = service.handle;
+                    host = host.name;
+                    address = "${config.prefix}:ffff:${host.ids.hex4}:${toString service.principal.uid}:${service.ids.hex4}";
+                    address4 = null;
+                    fqdn = "${service.name}-${host.name}.${config.namespace}";
+                    key = null;
+                    port = null;
+                  };
+                })
+                (lib.filter (host: lib.any (principal: principal.handle == service.handle) host.principals) hosts)
+            ) services
+            # Dependency: org/services/<name>.nix gives a service's settings on a host the members they add, as
+            # org/services/vllm.nix does its servers.
+            ++ lib.concatMap (
+              service:
+              lib.concatMap (
+                host:
+                map (member: {
+                  inherit (member) name;
+                  value = {
+                    id = "${service.handle}-${member.name}";
+                    host = host.name;
+                    address = "${config.prefix}:${member.suffix}";
+                    address4 = null;
+                    fqdn = "${member.name}.${config.namespace}";
+                    aliases = map (alias: "${alias}.${config.namespace}") member.aliases;
+                    key = null;
+                    port = null;
+                  };
+                }) (service.hosts.${host.name}.members or [ ])
+              ) hosts
+            ) services;
+          names = lib.concatMap (member: [ member.value.fqdn ] ++ member.value.aliases or [ ]) members;
+          twice = lib.filter (name: lib.count (other: other == name) names > 1) (lib.unique names);
+          holders =
+            name:
+            map (member: "${member.value.id} on ${member.value.host}") (
+              lib.filter (
+                member: member.value.fqdn == name || lib.elem name (member.value.aliases or [ ])
+              ) members
+            );
         in
-        lib.listToAttrs (
-          map (host: {
-            inherit (host) name;
-            value = {
-              id = host.handle;
-              host = host.name;
-              address = "${config.prefix}::${host.ids.hex4}";
-              address4 = "${config.prefix4}.${host.ids.str}";
-              fqdn = "${host.name}.${config.namespace}";
-              inherit (config) key;
-              port =
-                if mesh then
-                  config.port + host.ids.int
-                else if host.name == config.gateway then
-                  config.port
-                else
-                  null;
-            };
-          }) hosts
-          ++ lib.concatMap (
-            service:
-            map
-              (host: {
-                name = "${service.name}-${host.name}";
-                value = {
-                  id = service.handle;
-                  host = host.name;
-                  address = "${config.prefix}:ffff:${host.ids.hex4}:${toString service.principal.uid}:${service.ids.hex4}";
-                  address4 = null;
-                  fqdn = "${service.name}-${host.name}.${config.namespace}";
-                  key = null;
-                  port = null;
-                };
-              })
-              (lib.filter (host: lib.any (principal: principal.handle == service.handle) host.principals) hosts)
-          ) services
-        );
-      defaultText = lib.literalMD "each host whose `vpns` has the vpn, at `<prefix>::<host id>` and `<prefix4>.<host id>` as `<host>.<namespace>`, listening on `port` if it's a hub's gateway and on `port` plus its id on a mesh, and each service whose `vpn` it is, on each of those hosts it's on, at `<prefix>:ffff:<host id>:<uid>:<id>` as `<service>-<host>.<namespace>`";
+        lib.throwIf (twice != [ ])
+          "vpn.${config.name} has ${lib.head twice} for ${lib.concatStringsSep " and " (holders (lib.head twice))}: rename one of them, or serve an entry of service.vllm.library on one server alone."
+          (lib.listToAttrs members);
+      defaultText = lib.literalMD "each host whose `vpns` has the vpn, at `<prefix>::<host id>` and `<prefix4>.<host id>` as `<host>.<namespace>`, listening on `port` if it's a hub's gateway and on `port` plus its id on a mesh, each service whose `vpn` it is, on each of those hosts it's on, at `<prefix>:ffff:<host id>:<uid>:<id>` as `<service>-<host>.<namespace>`, and each member its settings on such a host add, at `<prefix>:<suffix>` as `<name>.<namespace>` and its aliases in the namespace";
     };
     peers = lib.mkOption {
       description = "each host on the vpn, by the hosts it has a tunnel with: on a hub, the gateway with each other and each other with the gateway; on a mesh, each with each other, but for a pair of which neither has an endpoint";

@@ -113,11 +113,12 @@ the key each host on the vpn has for it, its wireguard key
 `org/vpn.nix` · attribute set of (submodule)
 
 Default: each host whose `vpns` has the vpn, at `<prefix>::<host id>` and `<prefix4>.<host id>` as `<host>.<namespace>`,
-listening on `port` if it's a hub's gateway and on `port` plus its id on a mesh, and each service whose `vpn` it is, on
-each of those hosts it's on, at `<prefix>:ffff:<host id>:<uid>:<id>` as `<service>-<host>.<namespace>`
+listening on `port` if it's a hub's gateway and on `port` plus its id on a mesh, each service whose `vpn` it is, on each
+of those hosts it's on, at `<prefix>:ffff:<host id>:<uid>:<id>` as `<service>-<host>.<namespace>`, and each member its
+settings on such a host add, at `<prefix>:<suffix>` as `<name>.<namespace>` and its aliases in the namespace
 
-what has an address in the vpn, by its name there: each host on it, and each service that serves on it, on each of those
-hosts it's on
+what has an address in the vpn, by its name there: each host on it, each service that serves on it, on each of those
+hosts it's on, and what the service's settings on such a host add
 
 ### `vpn.<name>.members.<name>.address`
 
@@ -132,6 +133,14 @@ the member's ipv6 address
 Default: `null`
 
 the member's ipv4 address, which only a host has
+
+### `vpn.<name>.members.<name>.aliases`
+
+`org/vpn.nix` · list of string
+
+Default: `[ ]`
+
+the member's further names
 
 ### `vpn.<name>.members.<name>.fqdn`
 

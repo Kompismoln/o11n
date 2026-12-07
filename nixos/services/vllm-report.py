@@ -11,7 +11,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-REPORT = "o11n.vllm.report/1"
+REPORT = "o11n.vllm.report/2"
 COMMIT = re.compile(r"[0-9a-f]{40}")
 GPU_FIELDS = "index,uuid,name,compute_cap,memory.total,driver_version"
 
@@ -94,7 +94,7 @@ def allowed_gpus(found, indices):
     return [found[i] for i in indices]
 
 
-# vLLM finds a model the way huggingface_hub does offline: a local directory as is,
+# Fact: vLLM finds a model the way huggingface_hub does offline: a local directory as is,
 # a repo id through the cache's refs (a commit hash names its snapshot directly).
 def model(hub_cache, server, hashes):
     name = server["model"]
@@ -134,12 +134,11 @@ def model(hub_cache, server, hashes):
     }
 
 
-# Where a model keeps its own chat template, in the order transformers prefers them.
+# Fact: where a model keeps its own chat template, in the order transformers prefers them.
 MODEL_TEMPLATES = ("chat_template.jinja", "chat_template.json", "tokenizer_config.json")
 
 
-# The model's own chat template, and whether the configured one is the same to Jinja,
-# which drops a single trailing newline from a template.
+# Fact: Jinja drops a single trailing newline from a template.
 def model_template(path, model):
     if "path" not in model:
         raise LookupError("the model's files are unavailable")
@@ -149,7 +148,7 @@ def model_template(path, model):
             continue
         text = file.read_text(encoding="utf-8")
         template = text if file.suffix == ".jinja" else json.loads(text).get("chat_template")
-        # A tokenizer may name several; vLLM takes "default" for requests without tools.
+        # Fact: a tokenizer may name several; vLLM takes "default" for requests without tools.
         if isinstance(template, list):
             template = next(
                 (t.get("template") for t in template if t.get("name") == "default"),
@@ -171,7 +170,7 @@ def chat_template(path, model):
         "path": path,
         "sha256": hashlib.sha256(content).hexdigest(),
         "text": content.decode(errors="replace"),
-        # vLLM 0.24 renders gpt-oss with Harmony and never reads the template:
+        # Fact: vLLM 0.24 renders gpt-oss with Harmony and never reads the template:
         # https://github.com/vllm-project/vllm/blob/v0.24.0/vllm/entrypoints/serve/render/serving.py#L234
         "used": model.get("model_type") != "gpt_oss",
         "model_template": attempt(model_template, path, model),
@@ -183,7 +182,7 @@ def parent(pid):
     return int(stat.rpartition(")")[2].split()[1])
 
 
-# The server runs as a service in its container, which systemd-nspawn puts in the
+# Fact: the server runs as a service in its container, which systemd-nspawn puts in the
 # payload/ cgroup of the container's unit: its processes are listed there by host PID.
 def process(systemctl, server):
     cgroup = subprocess.run(
@@ -199,7 +198,7 @@ def process(systemctl, server):
     pids = {int(p) for p in procs.read_text().split()} if procs.is_file() else set()
     if not pids:
         return {"running": False}
-    # The main process is the one the service's others descend from.
+    # Fact: the main process is the one the service's others descend from.
     pid = min(p for p in pids if parent(p) not in pids)
     cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
     argv = [a.decode(errors="replace") for a in cmdline.split(b"\0")[:-1]]
@@ -212,21 +211,13 @@ def process(systemctl, server):
     }
 
 
-def local_address(host):
-    if host in ("", "0.0.0.0"):
-        return "127.0.0.1"
-    if host == "::":
-        return "[::1]"
-    return f"[{host}]" if ":" in host else host
-
-
 def _get(url):
     with urllib.request.urlopen(url, timeout=5) as response:
         return json.loads(response.read())
 
 
 def served(server):
-    base = f"http://{local_address(server['host'])}:{server['port']}"
+    base = f"http://[{server['address']}]:{server['port']}"
     return {
         "version": _get(base + "/version").get("version"),
         "models": [
@@ -247,7 +238,7 @@ def server_report(config, args, hashes, found, server):
         "model": resolved,
         "chat_template": attempt(chat_template, server["chat_template"], resolved),
         "process": attempt(process, args.systemctl, server),
-        "served": attempt(served, server),
+        "served": attempt(served, server) if server["run"] else None,
     }
 
 

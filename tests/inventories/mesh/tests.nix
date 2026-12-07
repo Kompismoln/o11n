@@ -80,8 +80,142 @@ let
       principal.hasSFTP = false;
     };
   };
+
+  revision = digit: "${digit}123456789abcdef0123456789abcdef01234567";
+
+  vllm = {
+    role.llm.services = [ "vllm" ];
+    host.alpha.roles = [ "llm" ];
+    host.beta.roles = [ "llm" ];
+    service.vllm = {
+      id = 9;
+      vpn = "wg1";
+      principal.hasPublicKey = false;
+      library = {
+        big = {
+          id = 1;
+          model = "example/Big";
+          revision = revision "0";
+        };
+        small = {
+          id = 2;
+          model = "example/Small";
+          revision = revision "1";
+        };
+        off = {
+          id = 3;
+          model = "example/Off";
+          revision = revision "2";
+        };
+      };
+      hosts.alpha.servers = {
+        big = { };
+        off.enable = false;
+      };
+      hosts.beta.servers.small.run = false;
+    };
+  };
 in
 {
+  # Policy: each enabled vLLM server is on the service's vpn as its entry's label and, for humans, its entry's name, at
+  # an address of its entry's id, as it binds to an address of it on loopback; one that doesn't run is there too.
+  test_vllm_members =
+    let
+      inherit (alter vllm) org;
+    in
+    {
+      expr = {
+        members = lib.mapAttrs (_: member: {
+          inherit (member)
+            id
+            host
+            address
+            fqdn
+            aliases
+            ;
+        }) (lib.filterAttrs (_: member: lib.hasPrefix "service-vllm" member.id) org.vpn.wg1.members);
+        loopback = org.service.vllm.hosts.alpha.servers.big.address;
+        hosts =
+          lib.filterAttrs (address: _: lib.hasInfix ":fffe:" address)
+            (o11nLib.mkNixosConfigurations (alter vllm)).delta.config.networking.hosts;
+      };
+      expected = {
+        members = {
+          big-0123456 = {
+            id = "service-vllm-big-0123456";
+            host = "alpha";
+            address = "fd12:3456:7890:0001:fffe:0001:2009:0009";
+            fqdn = "big-0123456.data";
+            aliases = [ "big.data" ];
+          };
+          small-1123456 = {
+            id = "service-vllm-small-1123456";
+            host = "beta";
+            address = "fd12:3456:7890:0001:fffe:0002:2009:0009";
+            fqdn = "small-1123456.data";
+            aliases = [ "small.data" ];
+          };
+          vllm-alpha = {
+            id = "service-vllm";
+            host = "alpha";
+            address = "fd12:3456:7890:0001:ffff:0001:2009:0009";
+            fqdn = "vllm-alpha.data";
+            aliases = [ ];
+          };
+          vllm-beta = {
+            id = "service-vllm";
+            host = "beta";
+            address = "fd12:3456:7890:0001:ffff:0002:2009:0009";
+            fqdn = "vllm-beta.data";
+            aliases = [ ];
+          };
+        };
+        loopback = "fd12:3456:7890:ffff:ffff:0001:2009:0009";
+        hosts = {
+          "fd12:3456:7890:0001:fffe:0001:2009:0009" = [
+            "big-0123456.data"
+            "big.data"
+          ];
+          "fd12:3456:7890:0001:fffe:0002:2009:0009" = [
+            "small-1123456.data"
+            "small.data"
+          ];
+        };
+      };
+    };
+
+  # Policy: a name on a vpn is one member's, so an entry is served once there, and an entry's id is its own.
+  test_vllm_names_apart = {
+    expr =
+      map
+        (
+          change:
+          (builtins.tryEval (
+            builtins.deepSeq (alter (lib.recursiveUpdate vllm change)).org.vpn.wg1.members true
+          )).success
+        )
+        [
+          { }
+          { service.vllm.hosts.beta.servers.again.serves = "big"; }
+          { service.vllm.library.small.id = 1; }
+          {
+            host.delta.roles = [ ];
+            service.vllm.library.delta = {
+              id = 4;
+              model = "example/Delta";
+              revision = revision "3";
+            };
+            service.vllm.hosts.beta.servers.delta = { };
+          }
+        ];
+    expected = [
+      true
+      false
+      false
+      false
+    ];
+  };
+
   # Policy: on the mesh each host peers with each, at its own addresses, dialing those with an endpoint, and keeping
   # the connection open where it has none itself; two without one don't peer.
   # Policy: a vpn with name servers routes its namespace to them alone, and one without routes nothing.

@@ -2,6 +2,7 @@
   config,
   context,
   lib,
+  name,
   ...
 }:
 let
@@ -20,6 +21,32 @@ let
 in
 {
   options = {
+    id = lib.mkOption {
+      description = "the entry's id, of the library's entries alone, which the addresses of a server of it derive from, or null";
+      type = lib.types.nullOr lib.types.ints.u16;
+      default = null;
+      apply =
+        id:
+        let
+          same = lib.filter (
+            other: other != name && (context.spec.service.vllm.library.${other}.id or null) == id
+          ) (lib.attrNames (context.spec.service.vllm.library or { }));
+        in
+        lib.throwIf (id != null && same != [ ])
+          "service.vllm.library.${name} has the id ${toString id}, as service.vllm.library.${lib.head same} does: give it one no other entry has."
+          id;
+    };
+    label = lib.mkOption {
+      description = "the name a server of the entry has on the service's vpn, of the revision it serves";
+      type = lib.types.str;
+      readOnly = true;
+      default = "${name}-${
+        lib.substring 0 7 (
+          if lib.hasPrefix "/" config.model then baseNameOf config.model else toString config.revision
+        )
+      }";
+      defaultText = lib.literalMD "`<name>-<revision>`, of the first 7 characters of its `revision`, or of the hash of its `model` in the store";
+    };
     nixpkgs = lib.mkOption {
       description = "the org's input whose nixpkgs the vllm that serves the model comes from, or null for the host's";
       type = lib.types.nullOr lib.types.str;

@@ -9,7 +9,6 @@ let
   served = import ../../lib/vllm-models.nix { inherit lib org; } {
     subject = "home ${home.name} chats with";
     host = home.hostname;
-    inherit (org.host.${home.hostname}) vpns;
     inherit (home) models;
   };
 
@@ -113,6 +112,8 @@ in
     }
     (lib.mkIf (home.models != [ ]) {
       assertions = served.assertions ++ searxng.assertions;
+    })
+    (lib.mkIf (served.models != [ ]) {
 
       # Dependency: codecompanion's fetch_webpage tool runs `markitdown`.
       home.packages = [ pkgs.markitdown ];

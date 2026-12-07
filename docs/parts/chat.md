@@ -25,10 +25,10 @@ models = [
 `models` names the servers the chat offers, in its order, the first its default, each by its host and its name under
 `service.vllm.hosts.<host>.servers`:
 
-- Open WebUI reaches a server over the first of the chat's host's vpns that the server's host is on, at the server
-  host's address there, which a server on any address but loopback is served at; a server that isn't, or one on a host
-  the chat's shares no vpn with, or one that isn't there, fails evaluation (`lib/vllm-models.nix`, `lib/served.nix`,
-  which an editor's models and a SearXNG go through too, `docs/parts/assistant.md`, `docs/parts/search.md`).
+- Open WebUI reaches a server at the name of its entry's `label` on the service's vpn (`docs/parts/inference-server.md`,
+  "On the vpn"): a chat whose host isn't on that vpn, or doesn't reach the server's host there, or a server that isn't
+  there, fails evaluation (`lib/vllm-models.nix`, which an editor's models go through too, `docs/parts/assistant.md`).
+- A server that isn't enabled, or doesn't run, is left out, and a chat with none left fails evaluation.
 - It offers a server's model, or the first of its `servedModelNames` when those don't have it, as vLLM answers to those
   alone, and lists it without asking the server, so that a server that's down leaves the others' listed.
 - Each user may chat with each model, and Open WebUI asks no Ollama.

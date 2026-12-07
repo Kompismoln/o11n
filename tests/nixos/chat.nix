@@ -53,8 +53,14 @@ let
       host = "::";
       port = 12020;
     };
+    host.web.vpns = [
+      "wg0"
+      "wg1"
+    ];
+    service.vllm.vpn = "wg1";
     service.vllm.library = {
       big = {
+        label = "big-0123456";
         model = "example/Big-27B";
         servedModelNames = [
           "sha256:0000"
@@ -62,40 +68,44 @@ let
         ];
       };
       big-unnamed = {
+        label = "big-unnamed-0123456";
         model = "example/Big-27B";
         servedModelNames = [ ];
       };
       small = {
+        label = "small-1123456";
         model = "example/Small-8B";
         servedModelNames = [ ];
       };
       local = {
+        label = "local-2123456";
         model = "example/Local";
         servedModelNames = [ ];
       };
     };
-    service.vllm.hosts = {
-      gpu.servers.big = {
-        serves = "big";
-        host = "::";
-        port = 12009;
+    service.vllm.hosts =
+      let
+        server = serves: {
+          inherit serves;
+          enable = true;
+          run = true;
+        };
+      in
+      {
+        gpu.servers = {
+          big = server "big";
+          off = server "small" // {
+            enable = false;
+          };
+        };
+        laptop.servers = {
+          small = server "small";
+          local = server "local" // {
+            run = false;
+          };
+        };
+        elsewhere.servers.big = server "big-unnamed";
       };
-      laptop.servers.small = {
-        serves = "small";
-        host = "::";
-        port = 12010;
-      };
-      elsewhere.servers.big = {
-        serves = "big-unnamed";
-        host = "::";
-        port = 12009;
-      };
-      laptop.servers.local = {
-        serves = "local";
-        host = "127.0.0.1";
-        port = 12011;
-      };
-    };
     vpn = {
       wg0.members = {
         web = { };
@@ -104,6 +114,11 @@ let
           address4 = "10.0.1.14";
         };
       };
+      wg1.namespace = "data.example.com";
+      wg1.reaches.web = [
+        "gpu"
+        "laptop"
+      ];
       wg1.members = {
         web = { };
         gpu = {
@@ -199,7 +214,7 @@ let
   gate = cfg.systemd.services.ai-gate;
 in
 {
-  # Policy: each model is reached on the first vpn its host shares with the chat's, by the name vLLM answers to.
+  # Policy: each model is reached by its name on the service's vpn, by the name vLLM answers to.
   test_chat_offers_the_servers = {
     expr = {
       inherit (environment)
@@ -212,7 +227,7 @@ in
       failed = failed cfg;
     };
     expected = {
-      OPENAI_API_BASE_URLS = "http://[fd00:0:0:1::14]:12009/v1;http://10.0.2.15:12010/v1";
+      OPENAI_API_BASE_URLS = "http://big-0123456.data.example.com/v1;http://small-1123456.data.example.com/v1";
       OPENAI_API_KEYS = ";";
       DEFAULT_MODELS = "example/Big-27B";
       ENABLE_OLLAMA_API = "False";
@@ -357,9 +372,10 @@ in
     };
   };
 
-  test_chat_offers_what_it_can_reach = {
-    expr = failed (
-      eval (
+  # Policy: a chat offers the servers that run, and leaves out those that don't, or aren't built.
+  test_chat_offers_what_runs =
+    let
+      cfg = eval (
         app
         // {
           models = [
@@ -371,17 +387,32 @@ in
               host = "laptop";
               server = "local";
             }
+            {
+              host = "gpu";
+              server = "off";
+            }
+            {
+              host = "gpu";
+              server = "big";
+            }
           ];
         }
-      )
-    );
-    expected = [
-      "app.ai offers gpu's none, which is no server of service.vllm.hosts.gpu: name one of its servers."
-      "app.ai offers laptop's local, which serves loopback alone: set host = \"::\" under [service.vllm.hosts.laptop.servers.local]."
-    ];
-  };
+      );
+    in
+    {
+      expr = {
+        failed = failed cfg;
+        inherit (cfg.services.open-webui.environment) OPENAI_API_BASE_URLS;
+      };
+      expected = {
+        failed = [
+          "app.ai offers gpu's none, which is no server of service.vllm.hosts.gpu: name one of its servers."
+        ];
+        OPENAI_API_BASE_URLS = "http://big-0123456.data.example.com/v1";
+      };
+    };
 
-  test_chat_shares_a_vpn_with_each_server = {
+  test_chat_reaches_each_server = {
     expr = failed (
       eval (
         app
@@ -396,14 +427,14 @@ in
       )
     );
     expected = [
-      "app.ai offers elsewhere's big, but web shares no vpn with elsewhere: add one of elsewhere's vpns to [host.web] vpns."
+      "app.ai offers elsewhere's big, but web doesn't reach elsewhere on wg1: give one of them an endpoint there."
     ];
   };
 
   test_chat_offers_a_model = {
     expr = failed (eval (app // { models = [ ]; }));
     expected = [
-      "app.ai offers no model: name the vLLM servers it offers as models under [app.ai]."
+      "app.ai offers no model that runs: name the vLLM servers it offers as models under [app.ai], with enable and run set on one of them."
     ];
   };
 

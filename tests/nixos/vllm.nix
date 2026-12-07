@@ -88,7 +88,7 @@ let
   '';
 
   # Fact: a server's settings, its entry's and its own on the host, as a library entry of its name that the host
-  # attaches; `onHost` holds the host's own extraArgs and environment.
+  # attaches; `onHost` holds the host's own extraArgs and environment, and `id` is its entry's.
   server =
     attrs:
     {
@@ -96,23 +96,46 @@ let
       revision = null;
       servedModelNames = [ ];
       harmony = false;
-      host = "127.0.0.1";
       extraArgs = [ ];
       environment = { };
+      enable = true;
+      run = true;
       allowedGPUs = [ 0 ];
       onHost = { };
     }
     // attrs;
 
   attached = [
-    "host"
-    "port"
+    "enable"
+    "run"
     "allowedGPUs"
     "onHost"
   ];
 
+  # Fact: as org/services/vllm-library.nix and org/services/vllm.nix derive them, for the vllm service's uid 3002 and
+  # id 2, and as org/vpn.nix places a server on wg0, fd00::/64.
+  label =
+    name: server:
+    "${name}-${
+      lib.substring 0 7 (
+        if lib.hasPrefix "/" server.model then baseNameOf server.model else toString server.revision
+      )
+    }";
+  hex = id: lib.fixedWidthString 4 "0" (lib.toLower (lib.toHexString id));
+  loopback = server: "fd00:0:0:ffff:ffff:${hex server.id}:3002:0002";
+  onVpn = server: "fd00::fffe:${hex server.id}:3002:0002";
+
   evalHost =
     settings:
+    let
+      library = lib.mapAttrs (
+        name: server:
+        removeAttrs server attached
+        // {
+          label = label name server;
+        }
+      ) settings.servers;
+    in
     evalNixosModule [
       ../../nixos/services/vllm.nix
       {
@@ -138,6 +161,12 @@ let
             network.wg0 = {
               address = "fd00::9";
               address4 = "10.0.0.9";
+              principals = {
+                service-vllm.address = "fd00::ffff:9:3002:0002";
+              }
+              // lib.mapAttrs' (
+                name: server: lib.nameValuePair "service-vllm-${library.${name}.label}" { address = onVpn server; }
+              ) settings.servers;
             };
           };
           inputs = {
@@ -149,22 +178,37 @@ let
               ;
           };
           org = {
-            vpn.wg0.interface = "wg0";
+            vpn.wg0 = {
+              interface = "wg0";
+              namespace = "data.example.com";
+            };
             store.huggingface.secrets.sopsFile = "/org/enc/store-huggingface.yaml";
             service.vllm = {
-              library = lib.mapAttrs (_: server: removeAttrs server attached) settings.servers;
-              hosts.testhost = settings // {
-                servers = lib.mapAttrs (
-                  name: server:
-                  {
-                    serves = name;
-                    extraArgs = [ ];
-                    environment = { };
-                  }
-                  // lib.getAttrs (lib.remove "onHost" attached) server
-                  // server.onHost
-                ) settings.servers;
-              };
+              handle = "service-vllm";
+              vpn = settings.vpn or "wg0";
+              principal.bindAddress = "fd00:0:0:ffff::3002:0002";
+              inherit library;
+              hosts = {
+                testhost =
+                  removeAttrs settings [
+                    "vpn"
+                    "others"
+                  ]
+                  // {
+                    servers = lib.mapAttrs (
+                      name: server:
+                      {
+                        serves = name;
+                        extraArgs = [ ];
+                        environment = { };
+                        address = loopback server;
+                      }
+                      // lib.getAttrs (lib.remove "onHost" attached) server
+                      // server.onHost
+                    ) settings.servers;
+                  };
+              }
+              // settings.others or { };
             };
           };
         };
@@ -207,15 +251,11 @@ let
       inherit report servers;
     };
 
-  eval = evalWith {
-    enable = false;
-    host = "127.0.0.1";
-    port = 12008;
-  };
+  eval = evalWith { enable = false; };
 
   cfg = eval {
     chat = server {
-      port = 8000;
+      id = 1;
       model = "Qwen/Qwen3-8B";
       revision = commit;
       chatTemplate = template;
@@ -223,7 +263,7 @@ let
     };
     local = server {
       nixpkgs = "pin";
-      port = 8001;
+      id = 2;
       model = "${localModel}";
       chatTemplate = template;
     };
@@ -231,7 +271,7 @@ let
 
   harmonyCfg = eval {
     talk = server {
-      port = 8006;
+      id = 7;
       model = "openai/gpt-oss-20b";
       revision = commit;
       chatTemplate = template;
@@ -242,23 +282,23 @@ let
   # Fact: servers reading what can change under them.
   unpinnedCfg = eval {
     branch = server {
-      port = 8002;
+      id = 3;
       model = "Qwen/Qwen3-8B";
       revision = "main";
       chatTemplate = template;
     };
     default = server {
-      port = 8003;
+      id = 4;
       model = "Qwen/Qwen3-8B";
       chatTemplate = template;
     };
     host = server {
-      port = 8004;
+      id = 5;
       model = "/srv/models/local";
       chatTemplate = "/srv/templates/local.jinja";
     };
     overriding = server {
-      port = 8005;
+      id = 6;
       model = "Qwen/Qwen3-8B";
       revision = commit;
       chatTemplate = template;
@@ -270,33 +310,23 @@ let
     };
   };
 
-  servedCfg =
-    evalWith
-      {
-        enable = true;
-        host = "::";
-        port = 12008;
-      }
-      {
-        chat = server {
-          host = "::";
-          port = 8000;
-          model = "Qwen/Qwen3-8B";
-          revision = commit;
-          chatTemplate = template;
-        };
-      };
+  servedCfg = evalWith { enable = true; } {
+    chat = server {
+      id = 1;
+      model = "Qwen/Qwen3-8B";
+      revision = commit;
+      chatTemplate = template;
+    };
+  };
 
   cardsCfg = evalHost {
     cudaCapabilities = [ "12.0" ];
     report = {
       enable = false;
-      host = "127.0.0.1";
-      port = 12008;
     };
     servers.chat = server {
       nixpkgs = "cards";
-      port = 8000;
+      id = 1;
       model = "Qwen/Qwen3-8B";
       revision = commit;
       chatTemplate = template;
@@ -305,7 +335,7 @@ let
 
   tunedCfg = eval {
     chat = server {
-      port = 8000;
+      id = 1;
       model = "Qwen/Qwen3-8B";
       revision = commit;
       chatTemplate = template;
@@ -324,11 +354,83 @@ let
   quackCfg = eval {
     chat = server {
       nixpkgs = "quack";
-      port = 8000;
+      id = 1;
       model = "Qwen/Qwen3-8B";
       revision = commit;
       chatTemplate = template;
     };
+  };
+
+  latentCfg = evalWith { enable = true; } {
+    chat = server {
+      id = 1;
+      model = "Qwen/Qwen3-8B";
+      revision = commit;
+      chatTemplate = template;
+    };
+    resting = server {
+      id = 2;
+      model = "Qwen/Qwen3-14B";
+      revision = commit;
+      chatTemplate = template;
+      run = false;
+    };
+    off = server {
+      id = 3;
+      model = "Qwen/Qwen3-32B";
+      revision = commit;
+      chatTemplate = template;
+      enable = false;
+    };
+  };
+  latentReport =
+    (lib.findFirst (p: lib.getName p == "vllm-report") null latentCfg.environment.systemPackages)
+    .report;
+
+  long = lib.concatStrings (lib.replicate 60 "a");
+
+  # Fact: a server whose entry's name isn't a DNS label, one whose model's weights another host's server serves, as
+  # one that isn't enabled doesn't, and one whose name is too long.
+  badCfg = evalHost {
+    cudaCapabilities = null;
+    report.enable = false;
+    servers = {
+      Chat = server {
+        id = 1;
+        model = "Qwen/Qwen3-8B";
+        revision = "1123456789abcdef0123456789abcdef01234567";
+        chatTemplate = template;
+      };
+      twin = server {
+        id = 2;
+        model = "Qwen/Qwen3-8B";
+        revision = commit;
+        chatTemplate = template;
+      };
+      ${long} = server {
+        id = 3;
+        model = "Qwen/Qwen3-14B";
+        revision = commit;
+        chatTemplate = template;
+      };
+    };
+    others = {
+      other.servers.chat = {
+        serves = "twin";
+        enable = true;
+      };
+      third.servers.chat = {
+        serves = "twin";
+        enable = false;
+      };
+    };
+  };
+
+  offVpnCfg = evalHost {
+    vpn = "wg1";
+    cudaCapabilities = null;
+    report.enable = true;
+    servers = { };
   };
 
   pinned = import pin { inherit (pkgs.stdenv.hostPlatform) system; };
@@ -344,13 +446,15 @@ in
     expected = [
       "container@vllm-chat"
       "container@vllm-local"
+      "vllm-chat-vpn"
       "vllm-download-chat"
+      "vllm-local-vpn"
     ];
   };
 
   test_vllm_from_container_nixpkgs = {
     expr = local.config.systemd.services.vllm.serviceConfig.ExecStart;
-    expected = "${pinned.vllm}/bin/vllm serve ${localModel} '--host=127.0.0.1' '--port=8001' '--chat-template=${template}'";
+    expected = "${pinned.vllm}/bin/vllm serve ${localModel} '--host=${loopback { id = 2; }}' '--port=8000' '--chat-template=${template}'";
   };
 
   test_vllm_model_inputs_pinned = {
@@ -461,16 +565,19 @@ in
     };
   };
 
-  # Policy: a server and report for the vpns listen on loopback, which the vpn proxies pass on to, and the container
-  # reaches nothing else.
-  test_vllm_on_vpns = {
+  # Policy: a server and the report listen on loopback, each at an address of its own, which a socket at its own
+  # address on the vpn hands what reaches it to, from that address, and the container reaches nothing else.
+  test_vllm_on_vpn = {
     expr = {
-      inherit (servedCfg.o11n) vpnProxies;
       sockets = lib.mapAttrs (_: socket: socket.listenStreams) {
         inherit (servedCfg.systemd.sockets) vllm-chat-vpn vllm-report-vpn;
       };
+      proxies = lib.mapAttrs (_: service: service.serviceConfig.ExecStart) {
+        inherit (servedCfg.systemd.services) vllm-chat-vpn vllm-report-vpn;
+      };
       ports = servedCfg.networking.firewall.interfaces.wg0.allowedTCPPorts;
-      server = lib.hasInfix "'--host=127.0.0.1'" servedCfg.containers.vllm-chat.config.systemd.services.vllm.serviceConfig.ExecStart;
+      server = lib.hasInfix "'--host=${loopback { id = 1; }}' '--port=8000'" servedCfg.containers.vllm-chat.config.systemd.services.vllm.serviceConfig.ExecStart;
+      report = lib.hasSuffix "'--listen=fd00:0:0:ffff::3002:0002' '--port=8000'" servedCfg.systemd.services.vllm-report.serviceConfig.ExecStart;
       container = {
         inherit (servedCfg.systemd.services."container@vllm-chat".serviceConfig)
           IPAddressAllow
@@ -479,36 +586,81 @@ in
       };
     };
     expected = {
-      vpnProxies = {
-        vllm-chat = {
-          port = 8000;
-          to = "127.0.0.1:8000";
-        };
-        vllm-report = {
-          port = 12008;
-          to = "127.0.0.1:12008";
-        };
-      };
       sockets = {
-        vllm-chat-vpn = [
-          "[fd00::9]:8000"
-          "10.0.0.9:8000"
-        ];
-        vllm-report-vpn = [
-          "[fd00::9]:12008"
-          "10.0.0.9:12008"
-        ];
+        vllm-chat-vpn = [ "[fd00::fffe:0001:3002:0002]:80" ];
+        vllm-report-vpn = [ "[fd00::ffff:9:3002:0002]:80" ];
       };
-      ports = [
-        8000
-        12008
-      ];
+      proxies = {
+        vllm-chat-vpn = "${lib.getExe pkgs.socat} ACCEPT-FD:3,fork TCP6:[${loopback { id = 1; }}]:8000,bind=[${loopback { id = 1; }}]";
+        vllm-report-vpn = "${lib.getExe pkgs.socat} ACCEPT-FD:3,fork TCP6:[fd00:0:0:ffff::3002:0002]:8000,bind=[fd00:0:0:ffff::3002:0002]";
+      };
+      ports = [ 80 ];
       server = true;
+      report = true;
       container = {
-        IPAddressAllow = "localhost";
+        IPAddressAllow = [
+          "localhost"
+          "${loopback { id = 1; }}/128"
+        ];
         IPAddressDeny = "any";
       };
     };
+  };
+
+  # Policy: a server that isn't enabled isn't on the host at all, and one that doesn't run is built, downloaded and
+  # reported, but has no container and nothing on the vpn.
+  test_vllm_enable_and_run = {
+    expr = {
+      services = lib.filter (lib.hasInfix "vllm") (lib.attrNames latentCfg.systemd.services);
+      sockets = lib.filter (lib.hasInfix "vllm") (lib.attrNames latentCfg.systemd.sockets);
+      containers = lib.attrNames latentCfg.containers;
+      onSuccess = latentCfg.systemd.services.vllm-download-resting.onSuccess;
+      reported = lib.mapAttrs (_: server: {
+        inherit (server) run url label;
+      }) latentReport.servers;
+    };
+    expected = {
+      services = [
+        "container@vllm-chat"
+        "vllm-chat-vpn"
+        "vllm-download-chat"
+        "vllm-download-resting"
+        "vllm-report"
+        "vllm-report-vpn"
+      ];
+      sockets = [
+        "vllm-chat-vpn"
+        "vllm-report-vpn"
+      ];
+      containers = [ "vllm-chat" ];
+      onSuccess = [ ];
+      reported = {
+        chat = {
+          run = true;
+          url = "http://chat-0123456.data.example.com";
+          label = "chat-0123456";
+        };
+        resting = {
+          run = false;
+          url = "http://resting-0123456.data.example.com";
+          label = "resting-0123456";
+        };
+      };
+    };
+  };
+
+  test_vllm_assertions = {
+    expr = map (assertion: assertion.message) (
+      lib.filter (assertion: !assertion.assertion && lib.hasPrefix "service.vllm" assertion.message) (
+        badCfg.assertions ++ offVpnCfg.assertions
+      )
+    );
+    expected = [
+      "service.vllm.library.Chat is named on the vpn, as its name and Chat-1123456, which takes lowercase letters, digits and inner hyphens alone: rename it."
+      "service.vllm.library.${long} is named on the vpn as ${long}-0123456, longer than the 63 characters of a DNS label: give it a shorter name."
+      "service.vllm.hosts.testhost.servers.twin serves Qwen/Qwen3-8B at ${commit}, as service.vllm.hosts.other.servers.chat does, which an importer of the reports refuses: set enable = false on all but one."
+      "service.vllm serves on wg1, which testhost isn't on: add it to [host.testhost] vpns."
+    ];
   };
 
   # Policy: a Harmony server reads tiktoken's encodings from the store, as it can't download them, and another has none.
@@ -554,7 +706,7 @@ in
     };
     expected = {
       User = "vllm";
-      ExecStart = "${vllm}/bin/vllm serve /srv/models/huggingface/models--Qwen--Qwen3-8B/snapshots/${commit} '--host=127.0.0.1' '--port=8000' '--revision=${commit}' '--chat-template=${template}'";
+      ExecStart = "${vllm}/bin/vllm serve /srv/models/huggingface/models--Qwen--Qwen3-8B/snapshots/${commit} '--host=${loopback { id = 1; }}' '--port=8000' '--revision=${commit}' '--chat-template=${template}'";
     };
   };
 

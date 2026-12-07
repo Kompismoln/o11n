@@ -9,22 +9,29 @@ the host, which downloads its model into the cache at the commit the org pins it
 ```toml
 [service.vllm]
 id = 9
+vpn = "wg1"
 grants = ["host:inference-server"]
 principal.hasHome = true
 principal.groups = ["video", "render", "huggingface"]
 
 [service.vllm.library.qwen3-8b]
+id = 1
 nixpkgs = "nixpkgs-vllm"
 model = "Qwen/Qwen3-8B-AWQ"
 extraArgs = ["--enable-prefix-caching"]
 
+[service.vllm.library.qwen3-32b]
+id = 2
+model = "Qwen/Qwen3-32B-AWQ"
+
 [service.vllm.hosts.web]
-report = { enable = true, host = "::" }
+report.enable = true
 
 [service.vllm.hosts.web.servers.qwen3-8b]
-host = "::"
-port = 12009
 extraArgs = ["--max-model-len=8192"]
+
+[service.vllm.hosts.web.servers.qwen3-32b]
+run = false
 
 [store.huggingface]
 grants = ["host:inference-server"]
@@ -47,6 +54,8 @@ with it as theirs.
 `service.vllm.library.<name>` (`org/services/vllm-library.nix`) is a model on an engine, whichever hosts it's attached
 to, if any:
 
+- `id`, the entry's own among the library's, gives a server of it its addresses ("On the vpn"); a server of an entry
+  without one fails evaluation
 - `nixpkgs` names the org's input whose vLLM serves it, or null for the host's: each server's package set is imported
   from it with the host's nixpkgs config and overlays, so a server moves only when its input does
 - `model` is a Hugging Face model ID, or a path in the Nix store; `revision`, the model's commit a host downloads and
@@ -59,8 +68,13 @@ to, if any:
 `service.vllm.hosts.<host>.servers.<name>` (`org/services/vllm.nix`) attaches the entry it `serves`, by default the
 entry of its own name, to the host:
 
-- `host`, `port`, `allowedGPUs`, `extraArgs` and `environment` are `vllm serve`'s on the host, as what the host's cards
-  hold: its `extraArgs` follow its entry's, and its `environment` goes over its entry's
+- `allowedGPUs`, `extraArgs` and `environment` are `vllm serve`'s on the host, as what the host's cards hold: its
+  `extraArgs` follow its entry's, and its `environment` goes over its entry's
+- `enable`, true by default: a server that isn't enabled isn't on the host at all, neither built nor downloaded nor
+  reported, and a chat or a home that names it leaves it out
+- `run`, true by default: a server that doesn't run is built, its model downloaded and it's reported, with
+  `"run": false`, but it has no container and nothing answers at its name, and a chat or a home that names it leaves it
+  out
 - an `extraArgs` of either that sets `--chat-template` or `--trust-request-chat-template` fails evaluation, as do a
   revision that isn't a commit and a model or template outside the store.
 
@@ -68,6 +82,29 @@ A host serves another model when a server `serves` another entry, or another ser
 names the one it replaces, a chat's or a home's `models` (`docs/parts/chat.md`, `docs/parts/assistant.md`), then names
 one that isn't there, which fails evaluation. An entry no server serves stays in the library, and its model in the
 caches of the hosts that downloaded it: one served there again starts as soon as its container does.
+
+## On the vpn
+
+Each server that's enabled is on the service's `vpn`, over http, which the vpn encrypts, as two names in its namespace,
+that of its entry's `label` and that of its entry's name, as `qwen3-8b-0123456.data.example.com` and
+`qwen3-8b.data.example.com`; the report is at the service's own name there, `vllm-<host>.<namespace>`, as any service's
+on its vpn (`org/vpn.nix`, `docs/parts/vpns.md`).
+
+- An entry's `label` is `<name>-<revision>`, of the first 7 characters of its `revision`, or of the hash of its model's
+  store path for a model in the store (`org/services/vllm-library.nix`): a new revision of its model is a new name, and
+  its name alone is whichever revision the org pins.
+- A server's address on the vpn is `<prefix>:fffe:<entry id>:<uid>:<id>`, of its entry's `id` and the service's, beside
+  the `ffff` of the principals there, and it listens on port 8000 of `<loPrefix>:ffff:<entry id>:<uid>:<id>`, beside the
+  0 of the principals' addresses on loopback, as the report does of the service's own, `<loPrefix>::<uid>:<id>`
+  (`org/services/vllm.nix`, `org/principal.nix`). A socket on port 80 of its address on the vpn, `vllm-<name>-vpn`,
+  hands what reaches it to its address on loopback, from that address, which is all its container lets in besides
+  `localhost`; a server that doesn't run has none.
+- A name on a vpn is one thing's: two servers of one entry, or an entry named as another thing on the vpn is, as a host,
+  fail evaluation, as do two entries with one id.
+- The weights of a model, its `model` at its `revision`, have one server that's enabled in the org, as what imports the
+  reports keys them: two fail evaluation, whatever their entries.
+- A server whose entry's name isn't lowercase letters, digits and inner hyphens, or whose `label` is longer than a DNS
+  label's 63 characters, fails evaluation, as does a host with servers or a report but not on the service's `vpn`.
 
 ## The models
 
@@ -88,9 +125,10 @@ its download finishes.
 ## A server's container
 
 `nixos/services/vllm.nix`: a server's container, `vllm-<name>`, reaches loopback alone, with the host's cards, the cache
-read-only and offline, and a home of its own for vLLM's caches; a server on any address but loopback is served at the
-host's addresses on its vpns. `vllm-report`, with `report.enable`, says what each server runs, from the store paths to
-the arguments (`nixos/services/vllm-report.py`).
+read-only and offline, and a home of its own for vLLM's caches. `vllm-report`, with `report.enable`, says what each
+server that's enabled runs, from the store paths to the arguments, and its `url` on the vpn, and asks a server that runs
+what it serves (`nixos/services/vllm-report.py`), as `o11n.vllm.report/2`, which has a server's `run`, `address`,
+`label` and `url` where `/1` had its `host`.
 
 vLLM 0.34.0's kernel warmup imports quack on CUDA, for MiniMax-M3's kernels, whatever the model. A vLLM of 0.34.0 or
 later that leaves `quack-kernels` out of its dependencies, as NixOS/nixpkgs#572573's does, gets it on the server's

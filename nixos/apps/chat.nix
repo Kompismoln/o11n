@@ -29,7 +29,6 @@ let
   served = import ../../lib/vllm-models.nix { inherit lib org; } {
     subject = "app.${app.name} offers";
     host = host.name;
-    inherit (host) vpns;
     inherit (app) models;
   };
   inherit (served) models;
@@ -79,7 +78,7 @@ in
     }
     {
       assertion = models != [ ];
-      message = "app.${app.name} offers no model: name the vLLM servers it offers as models under [app.${app.name}].";
+      message = "app.${app.name} offers no model that runs: name the vLLM servers it offers as models under [app.${app.name}], with enable and run set on one of them.";
     }
   ]
   ++ lib.optional (app.search != null) {

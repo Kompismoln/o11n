@@ -2,28 +2,25 @@
 {
   subject,
   host,
-  vpns,
   models,
 }:
 let
-  inherit (import ./served.nix { inherit lib org; }) loopback reach;
+  service = org.service.vllm;
+  inherit (service) vpn;
+  onVpn = vpn != null && lib.elem vpn org.host.${host}.vpns;
 
   resolved = map (
     model:
     let
-      server = org.service.vllm.hosts.${model.host}.servers.${model.server} or null;
-      entry = org.service.vllm.library.${server.serves};
-      reached = reach {
-        inherit vpns;
-        inherit (model) host;
-        inherit (server) port;
-      };
+      server = service.hosts.${model.host}.servers.${model.server} or null;
+      entry = service.library.${server.serves};
     in
     {
       inherit (model) host;
       name = model.server;
       inherit server;
-      inherit (reached) vpn url;
+      offered = server != null && server.enable && server.run;
+      url = "http://${entry.label}.${org.vpn.${vpn}.namespace}";
       # Fact: vLLM answers to its served model names alone when it has any, and to its model otherwise.
       id =
         if entry.servedModelNames == [ ] || lib.elem entry.model entry.servedModelNames then
@@ -34,7 +31,7 @@ let
   ) models;
 in
 {
-  models = resolved;
+  models = lib.filter (model: model.offered) resolved;
 
   assertions = lib.concatMap (model: [
     {
@@ -42,12 +39,17 @@ in
       message = "${subject} ${model.host}'s ${model.name}, which is no server of service.vllm.hosts.${model.host}: name one of its servers.";
     }
     {
-      assertion = model.server == null || model.vpn != null;
-      message = "${subject} ${model.host}'s ${model.name}, but ${host} shares no vpn with ${model.host}: add one of ${model.host}'s vpns to [host.${host}] vpns.";
+      assertion = model.offered -> vpn != null;
+      message = "${subject} ${model.host}'s ${model.name}, but service.vllm serves on no vpn: set vpn under [service.vllm].";
     }
     {
-      assertion = model.server == null || !loopback model.server.host;
-      message = "${subject} ${model.host}'s ${model.name}, which serves loopback alone: set host = \"::\" under [service.vllm.hosts.${model.host}.servers.${model.name}].";
+      assertion = model.offered && vpn != null -> onVpn;
+      message = "${subject} ${model.host}'s ${model.name}, which is served on ${toString vpn}, which ${host} isn't on: add it to [host.${host}] vpns.";
+    }
+    {
+      assertion =
+        model.offered && onVpn -> model.host == host || lib.elem model.host org.vpn.${vpn}.reaches.${host};
+      message = "${subject} ${model.host}'s ${model.name}, but ${host} doesn't reach ${model.host} on ${toString vpn}: give one of them an endpoint there.";
     }
   ]) resolved;
 }

@@ -9,16 +9,42 @@
 }:
 
 let
+  service = org.service.vllm;
   settings =
-    org.service.vllm.hosts.${host.name} or {
+    service.hosts.${host.name} or {
       cudaCapabilities = null;
-      report = {
-        enable = false;
-        host = "127.0.0.1";
-        port = 12008;
-      };
+      report.enable = false;
       servers = { };
     };
+
+  inherit (service) vpn;
+  served = vpn != null && lib.elem vpn host.vpns;
+
+  # Policy: the weights of a model have one server in the org, as an importer of the reports keys them.
+  enabled = lib.concatLists (
+    lib.mapAttrsToList (
+      hostName: hostSettings:
+      lib.mapAttrsToList (name: attached: {
+        host = hostName;
+        inherit name;
+        inherit (service.library.${attached.serves}) model revision;
+      }) (lib.filterAttrs (_: server: server.enable) hostSettings.servers)
+    ) service.hosts
+  );
+  sameWeights =
+    serverCfg:
+    map (other: "service.vllm.hosts.${other.host}.servers.${other.name}") (
+      lib.filter (
+        other:
+        !(other.host == host.name && other.name == serverCfg.name)
+        && other.model == serverCfg.model
+        && other.revision == serverCfg.revision
+      ) enabled
+    );
+
+  # Policy: each server and the report have addresses of their own, so they share a port on loopback and one on the vpn.
+  port = 8000;
+  vpnPort = 80;
 
   cfg = {
     user = "vllm";
@@ -29,7 +55,7 @@ let
         entry = org.service.vllm.library.${attached.serves};
         server =
           entry
-          // attached
+          // removeAttrs attached [ "enable" ]
           // {
             extraArgs = entry.extraArgs ++ attached.extraArgs;
             environment = entry.environment // attached.environment;
@@ -87,8 +113,9 @@ let
         package =
           if settings.cudaCapabilities == null then serverPkgs.vllm else forCards settings.cudaCapabilities;
       }
-    ) settings.servers;
+    ) (lib.filterAttrs (_: server: server.enable) settings.servers);
   };
+  running = lib.filterAttrs (_: server: server.run) cfg.servers;
   hostConfig = config;
 
   # Dependency: nixos/huggingface.nix keeps the cache there.
@@ -204,12 +231,15 @@ let
 
     python = missingPython serverCfg;
 
+    vpnAddress = host.network.${vpn}.principals."${service.handle}-${serverCfg.label}".address;
+    url = if vpn == null then null else "http://${serverCfg.label}.${org.vpn.${vpn}.namespace}";
+
     argv = [
       (lib.getExe' serverCfg.package "vllm")
       "serve"
       (modelPath serverCfg)
-      "--host=${bound serverCfg.host}"
-      "--port=${toString serverCfg.port}"
+      "--host=${serverCfg.address}"
+      "--port=${toString port}"
     ]
     ++ lib.optional (serverCfg.revision != null) "--revision=${serverCfg.revision}"
     ++ [ "--chat-template=${serverCfg.chatTemplate}" ]
@@ -266,34 +296,34 @@ let
     ];
   }) cfg.servers;
 
-  reportConfig = pkgs.writeText "vllm-report.json" (
-    builtins.toJSON {
-      hostname = config.networking.hostName;
-      hub_cache = huggingface.repo;
-      servers = lib.mapAttrs (server: serverCfg: {
-        unit = "container@${servers.${server}.container}.service";
-        service = "vllm.service";
-        package = {
-          name = lib.getName serverCfg.package;
-          version = lib.getVersion serverCfg.package;
-          path = "${serverCfg.package}";
-        };
-        runtime = "${servers.${server}.runtime}";
-        inherit (servers.${server}) argv environment;
-        host = bound serverCfg.host;
-        inherit (serverCfg)
-          serves
-          port
-          model
-          revision
-          ;
-        chat_template = "${serverCfg.chatTemplate}";
-        served_model_names = serverCfg.servedModelNames;
-        extra_args = serverCfg.extraArgs;
-        gpus = serverCfg.allowedGPUs;
-      }) cfg.servers;
-    }
-  );
+  report = {
+    hostname = config.networking.hostName;
+    hub_cache = huggingface.repo;
+    servers = lib.mapAttrs (server: serverCfg: {
+      unit = "container@${servers.${server}.container}.service";
+      service = "vllm.service";
+      inherit (serverCfg) run address label;
+      inherit port;
+      inherit (servers.${server}) url;
+      package = {
+        name = lib.getName serverCfg.package;
+        version = lib.getVersion serverCfg.package;
+        path = "${serverCfg.package}";
+      };
+      runtime = "${servers.${server}.runtime}";
+      inherit (servers.${server}) argv environment;
+      inherit (serverCfg)
+        serves
+        model
+        revision
+        ;
+      chat_template = "${serverCfg.chatTemplate}";
+      served_model_names = serverCfg.servedModelNames;
+      extra_args = serverCfg.extraArgs;
+      gpus = serverCfg.allowedGPUs;
+    }) cfg.servers;
+  };
+  reportConfig = pkgs.writeText "vllm-report.json" (builtins.toJSON report);
 
   vllmReport =
     let
@@ -304,53 +334,90 @@ let
         ];
       } (builtins.readFile ./vllm-report.py);
     in
-    pkgs.writeShellScriptBin "vllm-report" ''
-      exec ${lib.getExe script} \
-        --config ${reportConfig} \
-        --nvidia-smi ${lib.getExe' config.hardware.nvidia.package.bin "nvidia-smi"} \
-        --systemctl ${lib.getExe' config.systemd.package "systemctl"} \
-        "$@"
-    '';
-  loopback =
-    address:
-    lib.elem address [
-      "127.0.0.1"
-      "::1"
-      "localhost"
-    ];
-
-  bound = address: if loopback address then address else "127.0.0.1";
-  proxy =
-    name: address: port:
-    lib.optionalAttrs (!loopback address) {
-      ${name} = {
-        inherit port;
-        to = "127.0.0.1:${toString port}";
+    lib.extendDerivation true { inherit report; } (
+      pkgs.writeShellScriptBin "vllm-report" ''
+        exec ${lib.getExe script} \
+          --config ${reportConfig} \
+          --nvidia-smi ${lib.getExe' config.hardware.nvidia.package.bin "nvidia-smi"} \
+          --systemctl ${lib.getExe' config.systemd.package "systemctl"} \
+          "$@"
+      ''
+    );
+  # Policy: what reaches a server's address on the vpn is handed to its address on loopback, from that address, which
+  # its container lets in; the host would otherwise connect from an address of its vpns'. socat rather than
+  # systemd-socket-proxyd, which can't choose the address it connects from.
+  vpnSockets =
+    name: from: to:
+    lib.optionalAttrs served {
+      sockets."${name}-vpn" = {
+        wantedBy = [ "sockets.target" ];
+        listenStreams = [ "[${from}]:${toString vpnPort}" ];
+        # Accommodating for the vpn, whose interface may come up after the socket: FreeBind binds the address anyway.
+        socketConfig.FreeBind = true;
+      };
+      services."${name}-vpn" = {
+        description = "${name} on ${vpn}";
+        requires = [ "${name}-vpn.socket" ];
+        after = [ "${name}-vpn.socket" ];
+        serviceConfig = {
+          DynamicUser = true;
+          ExecStart = "${lib.getExe pkgs.socat} ACCEPT-FD:3,fork TCP6:[${to}]:${toString port},bind=[${to}]";
+        };
       };
     };
+  socketsOf = lib.foldl' lib.recursiveUpdate { } (
+    lib.mapAttrsToList (
+      server: serverCfg:
+      vpnSockets servers.${server}.container servers.${server}.vpnAddress serverCfg.address
+    ) running
+    ++ lib.optional cfg.report.enable (
+      vpnSockets "vllm-report" host.network.${vpn}.principals.${service.handle}.address
+        service.principal.bindAddress
+    )
+  );
 in
 {
   imports = [
     ../huggingface.nix
     ../preserve-paths.nix
-    ../org/vpn-proxy.nix
   ];
 
   config = {
-    o11n.vpnProxies = lib.mkMerge (
-      lib.mapAttrsToList (
-        server: serverCfg: proxy servers.${server}.container serverCfg.host serverCfg.port
-      ) cfg.servers
-      ++ lib.optional cfg.report.enable (proxy "vllm-report" cfg.report.host cfg.report.port)
-    );
+    networking.firewall.interfaces = lib.mkIf (socketsOf != { }) {
+      ${org.vpn.${vpn}.interface}.allowedTCPPorts = [ vpnPort ];
+    };
 
-    assertions = lib.concatLists (
+    systemd.sockets = socketsOf.sockets or { };
+
+    assertions = [
+      {
+        assertion = (cfg.servers != { } || cfg.report.enable) -> vpn != null;
+        message = "service.vllm.hosts.${host.name} has servers or a report, which serve on the service's vpn: set vpn under [service.vllm].";
+      }
+      {
+        assertion = (cfg.servers != { } || cfg.report.enable) && vpn != null -> served;
+        message = "service.vllm serves on ${toString vpn}, which ${host.name} isn't on: add it to [host.${host.name}] vpns.";
+      }
+    ]
+    ++ lib.concatLists (
       lib.mapAttrsToList (
         _: serverCfg:
         let
           entry = "service.vllm.library.${serverCfg.serves}";
         in
         [
+          {
+            assertion = builtins.match "[a-z0-9]([a-z0-9-]*[a-z0-9])?" serverCfg.serves != null;
+            message = "${entry} is named on the vpn, as its name and ${serverCfg.label}, which takes lowercase letters, digits and inner hyphens alone: rename it.";
+          }
+          {
+            assertion = lib.stringLength serverCfg.label <= 63;
+            message = "${entry} is named on the vpn as ${serverCfg.label}, longer than the 63 characters of a DNS label: give it a shorter name.";
+          }
+          {
+            assertion = sameWeights serverCfg == [ ];
+            message = "service.vllm.hosts.${host.name}.servers.${serverCfg.name} serves ${serverCfg.model} at ${toString serverCfg.revision}, as ${lib.concatStringsSep " and " (sameWeights serverCfg)} does, which an importer of the reports refuses: set enable = false on all but one.";
+          }
           {
             assertion = isLocal serverCfg.model -> inStore serverCfg.model;
             message = "${entry}.model must be a Hugging Face model ID or a path in the Nix store, not a path on the host.";
@@ -400,7 +467,10 @@ in
           serviceConfig = {
             TimeoutStopSec = 10;
             KillMode = "mixed";
-            IPAddressAllow = "localhost";
+            IPAddressAllow = [
+              "localhost"
+              "${running.${server}.address}/128"
+            ];
             IPAddressDeny = "any";
           };
           # Policy: a server whose model isn't all in the cache yet is skipped, and its download starts it once it is.
@@ -408,7 +478,7 @@ in
             ConditionPathExists = servers.${server}.download.mark;
           };
         }
-      ) cfg.servers
+      ) running
       // lib.concatMapAttrs (
         server: serverCfg:
         let
@@ -420,7 +490,7 @@ in
             wants = [ "network-online.target" ];
             after = [ "network-online.target" ];
             wantedBy = [ "multi-user.target" ];
-            onSuccess = [ "container@${servers.${server}.container}.service" ];
+            onSuccess = lib.optional serverCfg.run "container@${servers.${server}.container}.service";
             startLimitIntervalSec = 0;
             unitConfig.ConditionPathExists = "!${download.mark}";
 
@@ -462,12 +532,13 @@ in
             ExecStart = lib.escapeShellArgs [
               (lib.getExe vllmReport)
               "--cache=/var/cache/vllm-report"
-              "--listen=${bound cfg.report.host}"
-              "--port=${toString cfg.report.port}"
+              "--listen=${service.principal.bindAddress}"
+              "--port=${toString port}"
             ];
           };
         };
-      };
+      }
+      // socketsOf.services or { };
 
     containers = lib.mapAttrs' (
       server: serverCfg:
@@ -534,6 +605,6 @@ in
           };
         };
       }
-    ) cfg.servers;
+    ) running;
   };
 }

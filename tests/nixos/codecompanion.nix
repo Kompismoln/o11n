@@ -23,8 +23,10 @@ let
         port = 12020;
       };
     };
+    service.vllm.vpn = "wg1";
     service.vllm.library = {
       big = {
+        label = "big-0123456";
         model = "example/Big-27B";
         servedModelNames = [
           "sha256:0000"
@@ -32,31 +34,34 @@ let
         ];
       };
       big-unnamed = {
+        label = "big-unnamed-0123456";
         model = "example/Big-27B";
         servedModelNames = [ ];
       };
       small = {
+        label = "small-1123456";
         model = "example/Small-8B";
         servedModelNames = [ ];
       };
     };
-    service.vllm.hosts = {
-      gpu.servers.big = {
-        serves = "big";
-        host = "::";
-        port = 12009;
+    service.vllm.hosts =
+      let
+        server = serves: {
+          inherit serves;
+          enable = true;
+          run = true;
+        };
+      in
+      {
+        gpu.servers.big = server "big";
+        pelle.servers = {
+          small = server "small";
+          resting = server "small" // {
+            run = false;
+          };
+        };
+        elsewhere.servers.big = server "big-unnamed";
       };
-      pelle.servers.small = {
-        serves = "small";
-        host = "::";
-        port = 12010;
-      };
-      elsewhere.servers.big = {
-        serves = "big-unnamed";
-        host = "::";
-        port = 12009;
-      };
-    };
     vpn = {
       wg0.members = {
         pelle = {
@@ -64,6 +69,8 @@ let
           address4 = "10.0.1.13";
         };
       };
+      wg1.namespace = "data.example.com";
+      wg1.reaches.pelle = [ "gpu" ];
       wg1.members = {
         pelle = {
           address = "fd00:0:0:2::13";
@@ -137,19 +144,19 @@ let
   lua = name: settings.adapters.http.${name}.__raw;
 in
 {
-  # Policy: the editor chats with each model on the first vpn its host shares with the home's, by the name vLLM answers
-  # to, and with the first unless told otherwise.
+  # Policy: the editor chats with each model by its name on the service's vpn, its own host's included, by the name vLLM
+  # answers to, and with the first unless told otherwise.
   test_codecompanion_chats_with_the_servers = {
     expr = {
       inherit (cfg.programs.nixvim.plugins.codecompanion) enable;
       adapters = lib.attrNames settings.adapters.http;
       interactions = lib.mapAttrs (_: interaction: interaction.adapter) settings.interactions;
       big = map (needle: lib.hasInfix needle (lua "gpu-big")) [
-        ''["url"] = "http://10.0.2.14:12009"''
+        ''["url"] = "http://big-0123456.data.example.com"''
         ''["default"] = "example/Big-27B"''
       ];
       small = map (needle: lib.hasInfix needle (lua "pelle-small")) [
-        ''["url"] = "http://[fd00:0:0:1::13]:12010"''
+        ''["url"] = "http://small-1123456.data.example.com"''
         ''["default"] = "example/Small-8B"''
       ];
       failed = failed cfg;
@@ -179,12 +186,42 @@ in
     };
   };
 
+  # Policy: without a model that runs, the editor has no CodeCompanion.
   test_codecompanion_is_left_out_without_models = {
-    expr = (eval { models = [ ]; }).programs.nixvim.plugins.codecompanion;
-    expected = { };
+    expr =
+      map
+        (
+          models:
+          let
+            cfg = eval { inherit models; };
+          in
+          {
+            inherit (cfg.programs.nixvim.plugins) codecompanion;
+            failed = failed cfg;
+          }
+        )
+        [
+          [ ]
+          [
+            {
+              host = "pelle";
+              server = "resting";
+            }
+          ]
+        ];
+    expected = [
+      {
+        codecompanion = { };
+        failed = [ ];
+      }
+      {
+        codecompanion = { };
+        failed = [ ];
+      }
+    ];
   };
 
-  test_codecompanion_shares_a_vpn_with_each_server = {
+  test_codecompanion_reaches_each_server = {
     expr = failed (eval {
       models = [
         {
@@ -194,7 +231,7 @@ in
       ];
     });
     expected = [
-      "home alice@pelle chats with elsewhere's big, but pelle shares no vpn with elsewhere: add one of elsewhere's vpns to [host.pelle] vpns."
+      "home alice@pelle chats with elsewhere's big, but pelle doesn't reach elsewhere on wg1: give one of them an endpoint there."
     ];
   };
 

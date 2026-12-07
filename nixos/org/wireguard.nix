@@ -70,12 +70,17 @@ in
               lib.concatStrings (
                 map (
                   member:
-                  lib.concatMapStrings (address: "hints['${member.fqdn}'] = '${address}'\n") (
-                    lib.filter (address: address != null) [
-                      member.address
-                      member.address4
-                    ]
-                  )
+                  lib.concatMapStrings
+                    (
+                      address:
+                      lib.concatMapStrings (name: "hints['${name}'] = '${address}'\n") ([ member.fqdn ] ++ member.aliases)
+                    )
+                    (
+                      lib.filter (address: address != null) [
+                        member.address
+                        member.address4
+                      ]
+                    )
                 ) (onHost vpn peer)
               )
             ) (resolved vpn)
@@ -110,7 +115,7 @@ in
           peer:
           lib.concatMap (
             member:
-            map (address: { ${address} = [ member.fqdn ]; }) (
+            map (address: { ${address} = [ member.fqdn ] ++ member.aliases; }) (
               lib.filter (address: address != null) [
                 member.address
                 member.address4
