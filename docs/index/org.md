@@ -524,6 +524,15 @@ Default: `"595"`
 
 the branch of NVIDIA's driver the host runs if it has an NVIDIA card, of those nixos/nvidia.nix pins
 
+### `host.<name>.nvidiaPowerLimit`
+
+`org/host.nix` · null or (positive integer, meaning >0)
+
+Default: `null`
+
+the power limit in watts each of the host's NVIDIA cards runs at, within the range its firmware allows, or null for its
+default
+
 ### `host.<name>.openwrt`
 
 `org/host.nix` · null or (submodule)

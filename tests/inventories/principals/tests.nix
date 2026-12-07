@@ -16,6 +16,20 @@
     expr = outputs.nixosConfigurations.test-host.config.environment.etc."test-input".text;
     expected = "hello";
   };
+  test_nixos_nvidia_power_limit = {
+    expr =
+      let
+        inherit (outputs.nixosConfigurations.test-host) config;
+      in
+      {
+        inherit (config.hardware.nvidia) nvidiaPersistenced;
+        inherit (config.systemd.services.nvidia-power-limit.serviceConfig) ExecStart;
+      };
+    expected = {
+      nvidiaPersistenced = true;
+      ExecStart = "${outputs.nixosConfigurations.test-host.config.hardware.nvidia.package.bin}/bin/nvidia-smi --power-limit=180";
+    };
+  };
   test_nixos_huggingface_name = {
     expr = outputs.nixosConfigurations.test-host.config.users.users.huggingface.name;
     expected = "huggingface";

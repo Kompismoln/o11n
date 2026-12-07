@@ -1,10 +1,18 @@
 {
+  config,
   host,
   lib,
   org,
   ...
 }:
 {
+  assertions = [
+    {
+      assertion = host.nvidiaPowerLimit == null || config.hardware.nvidia.enabled;
+      message = "host.${host.name}.nvidiaPowerLimit: ${host.name} runs no NVIDIA driver, as its facter report has no NVIDIA card and none of its roles is inference-server: unset nvidiaPowerLimit, or give it facts that have its card.";
+    }
+  ];
+
   # Policy: a host with an NVIDIA card runs NVIDIA's driver, which a desktop on nouveau has neither a hardware cursor
   # nor a picture without artifacts with.
   imports = lib.optional (lib.any (gpu: gpu.vendor == "nvidia") host.gpus) ../nvidia.nix;
