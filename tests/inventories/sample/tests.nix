@@ -228,7 +228,8 @@ in
     };
   };
 
-  # Policy: each host knows each host's key at its name on each vpn and in each namespace.
+  # Policy: each host knows each host's key at its name on each vpn and in each namespace, and at its addresses on each
+  # vpn, as ssh writes them.
   test_known_hosts = {
     expr = onHosts (
       config:
@@ -244,6 +245,8 @@ in
             hostNames = [
               "gw.sample"
               "gw.example.com"
+              "fd12:3456:7890::1"
+              "10.0.0.1"
             ];
             publicKey = builtins.readFile ./public-keys/host-gw-ssh-key.pub;
           };
@@ -251,6 +254,8 @@ in
             hostNames = [
               "web.sample"
               "web.example.com"
+              "fd12:3456:7890::2"
+              "10.0.0.2"
             ];
             publicKey = builtins.readFile ./public-keys/host-web-ssh-key.pub;
           };
