@@ -1,6 +1,21 @@
 # nixos/org/ssh.nix
-{ org, ... }:
+{ lib, org, ... }:
+let
+  # Policy: a host is known by the ssh-key the org has the public key of, at each name o11n dials it at, as o11n knows
+  # it; one whose key the org has yet to pull is not known at all.
+  known = lib.filter (peer: builtins.pathExists peer.publicKeys.ssh-key) (lib.attrValues org.host);
+in
 {
+  programs.ssh.knownHosts = lib.listToAttrs (
+    map (
+      peer:
+      lib.nameValuePair peer.name {
+        hostNames = lib.unique (peer.fqdns ++ map (namespace: "${peer.name}.${namespace}") org.namespaces);
+        publicKeyFile = peer.publicKeys.ssh-key;
+      }
+    ) known
+  );
+
   services = {
     fail2ban.jails = {
       sshd.settings = {

@@ -49,6 +49,10 @@ in
           assertion = host.routes.${builder.name} != [ ];
           message = "host.${host.name}.builders: ${host.name} reaches ${builder.name} on no vpn: give them one.";
         }
+        {
+          assertion = builtins.pathExists builder.publicKeys.ssh-key;
+          message = "host.${host.name}.builders: the org has no host key of ${builder.name}, which ${host.name} knows it by: o11n host pull-ssh-key host-${builder.name}";
+        }
       ]) builders;
 
     # Policy: nix-push, a trusted user whose forced command is the store's serve protocol, which a builder that's
@@ -56,14 +60,6 @@ in
     sops.secrets."nix-push/ssh-key" = lib.mkIf (builders != [ ]) {
       inherit (org.service.nix-push.secrets) sopsFile;
     };
-
-    programs.ssh.knownHosts = lib.genAttrs' builders (
-      builder:
-      lib.nameValuePair builder.name {
-        hostNames = map (network: network.fqdn) host.routes.${builder.name};
-        publicKeyFile = builder.publicKeys.ssh-key;
-      }
-    );
 
     # Policy: a build that outgrows RAM is killed rather than swap, which thrashes the host on a big build.
     systemd.services.nix-daemon.serviceConfig.MemorySwapMax = 0;

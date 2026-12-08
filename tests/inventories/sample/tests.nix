@@ -194,7 +194,7 @@ in
     };
   };
 
-  # Policy: web hands its builds to gw, as nix-push, on wg0, and knows gw's host key there.
+  # Policy: web hands its builds to gw, as nix-push, on wg0.
   test_builders = {
     expr = onHosts (config: {
       inherit (config.nix) distributedBuilds;
@@ -207,16 +207,11 @@ in
           ;
         sshKey = baseNameOf machine.sshKey;
       }) config.nix.buildMachines;
-      knownHosts = lib.mapAttrs (_: known: {
-        inherit (known) hostNames;
-        publicKey = builtins.readFile known.publicKeyFile;
-      }) (lib.filterAttrs (_: known: known.publicKeyFile != null) config.programs.ssh.knownHosts);
     });
     expected = {
       gw = {
         distributedBuilds = false;
         machines = [ ];
-        knownHosts = { };
       };
       web = {
         distributedBuilds = true;
@@ -229,12 +224,42 @@ in
             sshKey = "ssh-key";
           }
         ];
-        knownHosts.gw = {
-          hostNames = [ "gw.sample" ];
-          publicKey = builtins.readFile ./public-keys/host-gw-ssh-key.pub;
-        };
       };
     };
+  };
+
+  # Policy: each host knows each host's key at its name on each vpn and in each namespace.
+  test_known_hosts = {
+    expr = onHosts (
+      config:
+      lib.mapAttrs (_: known: {
+        inherit (known) hostNames;
+        publicKey = builtins.readFile known.publicKeyFile;
+      }) config.programs.ssh.knownHosts
+    );
+    expected =
+      let
+        known = {
+          gw = {
+            hostNames = [
+              "gw.sample"
+              "gw.example.com"
+            ];
+            publicKey = builtins.readFile ./public-keys/host-gw-ssh-key.pub;
+          };
+          web = {
+            hostNames = [
+              "web.sample"
+              "web.example.com"
+            ];
+            publicKey = builtins.readFile ./public-keys/host-web-ssh-key.pub;
+          };
+        };
+      in
+      {
+        gw = known;
+        web = known;
+      };
   };
 
   # Policy: only gw is in rescue mode.
