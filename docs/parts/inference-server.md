@@ -59,14 +59,9 @@ to, if any:
 - `nixpkgs` names the org's input whose vLLM serves it, or null for the host's: each server's package set is imported
   from it with the host's nixpkgs config and overlays, so a server moves only when its input does
 - `model` is a Hugging Face model ID, or a path in the Nix store; `revision`, the model's commit a host downloads and
-<<<<<<< signed
-  serves, and `chatTemplate`, the template every request goes through, are by default the org's
-  `library/models--<org>--<name>/refs/main` and `chat_template.jinja`, which `o11n models` writes
-=======
   serves, `files`, the sha256 of each of its files at that commit by its path there, and `chatTemplate`, the template
   every request goes through, are by default the org's `library/models--<org>--<name>/refs/main`, `files.json` and
   `chat_template.jinja`, which `o11n models` writes, and null for a model without `files.json`
->>>>>>> @stamp
 - `servedModelNames`, `extraArgs` and `environment` are `vllm serve`'s, for the model on its vLLM.
 
 ## A server
@@ -112,8 +107,6 @@ on its vpn (`org/vpn.nix`, `docs/parts/vpns.md`).
 - A server whose entry's name isn't lowercase letters, digits and inner hyphens, or whose `label` is longer than a DNS
   label's 63 characters, fails evaluation, as does a host with servers or a report but not on the service's `vpn`.
 
-<<<<<<< signed
-=======
 ## Its engine
 
 chatddx names what a server serves by its engine, the sha256 of what pins how vLLM computes there: the card it runs on
@@ -135,22 +128,15 @@ A server without them, or on more than one card, answers as its entry says alone
 declare, when it declares any, fails evaluation. Any of what an engine pins changes it, a nixpkgs that moves the
 server's runtime as much as a new driver, and with it the name chatddx asks the server by.
 
->>>>>>> @stamp
 ## The models
 
 `o11n models [entry]...` (`crates/o11n/src/models.rs`), on the operator's machine, asks the Hugging Face Hub, at
 `HF_ENDPOINT` and with `HF_TOKEN` if they're set, for the commit the `main` of each entry's model is at, every entry's
-<<<<<<< signed
-but those in the store by default, and writes it as `refs/main` and the model's `chat_template.jinja` at that commit
-beside it, in `library/`, and stages them; no host is asked. A model without a `chat_template.jinja` at that commit
-fails it. `HF_TOKEN="$(o11n secret show store-huggingface hf-token)"` asks with the store's own.
-=======
 but those in the store by default, and writes it as `refs/main`, the sha256 of each of the model's files at that commit
 as `files.json`, the Hub's own of those Git LFS keeps and of a download of the others, and the model's
 `chat_template.jinja` at that commit beside it, in `library/`, and stages them; no host is asked. A model without a
 `chat_template.jinja` at that commit fails it. `HF_TOKEN="$(o11n secret show store-huggingface hf-token)"` asks with the
 store's own.
->>>>>>> @stamp
 
 On the host, `vllm-download-<name>` downloads a server's model at its `revision` with `hf download`, as the
 `huggingface` store and with its `hf-token`, a Hugging Face access token, which a gated model takes and which the store
