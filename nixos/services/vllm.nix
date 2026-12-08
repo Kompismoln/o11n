@@ -13,6 +13,7 @@ let
   settings =
     service.hosts.${host.name} or {
       cudaCapabilities = null;
+      gpus = [ ];
       report.enable = false;
       servers = { };
     };
@@ -176,6 +177,60 @@ let
   inStore = lib.hasPrefix "${builtins.storeDir}/";
   isCommit = revision: revision != null && builtins.match "[0-9a-f]{40}" revision != null;
 
+  digests = import ../../lib/engine-digest.nix { inherit lib; };
+
+  # Dependency: what chatddx's import leaves out of an engine, as the host's or its network's
+  # (chatddx-administration/chatddx, src/chatddx/importers/o11n.py, `_HOST_ENV` and `_NETWORK_ENV`).
+  hostEnvironment = [
+    "CUDA_HOME"
+    "CUDA_VISIBLE_DEVICES"
+    "HF_HOME"
+    "HF_HUB_CACHE"
+    "HF_HUB_OFFLINE"
+    "TIKTOKEN_ENCODINGS_BASE"
+    "GLOO_SOCKET_IFNAME"
+    "NCCL_SOCKET_IFNAME"
+    "VLLM_HOST_IP"
+  ];
+
+  # Policy: a server has an engine, the digest chatddx's import gives what it serves, when the org knows all that
+  # pins: its model's files at a commit, and the one card it runs on, with the host's driver.
+  engineDigest =
+    serverCfg:
+    { runtime, env }:
+    let
+      index = lib.head serverCfg.allowedGPUs;
+      driver = config.hardware.nvidia.package.version or null;
+    in
+    if
+      isLocal serverCfg.model
+      || !isCommit serverCfg.revision
+      || serverCfg.files == null
+      || lib.length serverCfg.allowedGPUs != 1
+      || index >= lib.length settings.gpus
+      || driver == null
+    then
+      null
+    else
+      digests.engine {
+        hardware = {
+          gpu = (lib.elemAt settings.gpus index).name;
+          inherit driver;
+          inherit (lib.elemAt settings.gpus index) computeCapability memoryMiB;
+        };
+        runtime = {
+          closure = "${runtime}";
+          version = lib.getVersion serverCfg.package;
+        };
+        model = digests.model {
+          inherit (serverCfg) revision files;
+          repo = serverCfg.model;
+        };
+        chatTemplate = builtins.hashFile "sha256" serverCfg.chatTemplate;
+        argv = serverCfg.extraArgs;
+        inherit env;
+      };
+
   # Accommodating for huggingface_hub, which refuses a snapshot that lacks any file of its commit, even one vLLM
   # never reads: offline, vLLM resolves a model ID with it, so it's given the ID's snapshot in the cache instead.
   modelPath =
@@ -239,6 +294,22 @@ let
 
     url = if vpn == null then null else "http://${serverCfg.label}.${org.vpn.${vpn}.namespace}";
 
+    engine = engineDigest serverCfg {
+      inherit runtime;
+      env = removeAttrs environment hostEnvironment;
+    };
+
+    # Policy: a server with an engine answers to it first, and, when its entry names nothing else, to its model ID,
+    # which a chat or a home offers it as (lib/vllm-models.nix).
+    servedModelNames =
+      if engine == null then
+        serverCfg.servedModelNames
+      else
+        lib.unique (
+          [ engine ]
+          ++ (if serverCfg.servedModelNames == [ ] then [ serverCfg.model ] else serverCfg.servedModelNames)
+        );
+
     argv = [
       (lib.getExe' serverCfg.package "vllm")
       "serve"
@@ -248,9 +319,7 @@ let
     ]
     ++ lib.optional (serverCfg.revision != null) "--revision=${serverCfg.revision}"
     ++ [ "--chat-template=${serverCfg.chatTemplate}" ]
-    ++ lib.optionals (serverCfg.servedModelNames != [ ]) (
-      [ "--served-model-name" ] ++ serverCfg.servedModelNames
-    )
+    ++ lib.optionals (servedModelNames != [ ]) ([ "--served-model-name" ] ++ servedModelNames)
     ++ serverCfg.extraArgs;
 
     environment = {
@@ -323,7 +392,7 @@ let
         revision
         ;
       chat_template = "${serverCfg.chatTemplate}";
-      served_model_names = serverCfg.servedModelNames;
+      served_model_names = servers.${server}.servedModelNames;
       extra_args = serverCfg.extraArgs;
       gpus = serverCfg.allowedGPUs;
     }) cfg.servers;
@@ -434,6 +503,11 @@ in
           {
             assertion = inStore "${serverCfg.chatTemplate}";
             message = "${entry}.chatTemplate must be in the Nix store, not a file on the host.";
+          }
+          {
+            assertion =
+              settings.gpus != [ ] -> lib.all (index: index < lib.length settings.gpus) serverCfg.allowedGPUs;
+            message = "service.vllm.hosts.${host.name}.servers.${serverCfg.name} runs on GPUs ${toString serverCfg.allowedGPUs}, which service.vllm.hosts.${host.name}.gpus doesn't all declare: declare each, or allow only those it does.";
           }
         ]
         ++ lib.concatLists (
