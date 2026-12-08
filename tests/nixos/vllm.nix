@@ -10,6 +10,7 @@ let
       "out"
       "bin"
     ];
+    version = "595.99.02";
   } "mkdir $out $bin";
 
   commit = "0123456789abcdef0123456789abcdef01234567";
@@ -94,6 +95,7 @@ let
     {
       nixpkgs = "stub";
       revision = null;
+      files = null;
       servedModelNames = [ ];
       harmony = false;
       extraArgs = [ ];
@@ -266,6 +268,7 @@ let
     report: servers:
     evalHost {
       cudaCapabilities = null;
+      gpus = [ ];
       inherit report servers;
     };
 
@@ -339,6 +342,7 @@ let
 
   cardsCfg = evalHost {
     cudaCapabilities = [ "12.0" ];
+    gpus = [ ];
     report = {
       enable = false;
     };
@@ -411,6 +415,7 @@ let
   # one that isn't enabled doesn't, and one whose name is too long.
   badCfg = evalHost {
     cudaCapabilities = null;
+    gpus = [ ];
     report.enable = false;
     servers = {
       Chat = server {
@@ -447,9 +452,100 @@ let
   offVpnCfg = evalHost {
     vpn = "wg1";
     cudaCapabilities = null;
+    gpus = [ ];
     report.enable = true;
     servers = { };
   };
+
+  digests = import ../../lib/engine-digest.nix { inherit lib; };
+
+  card = {
+    name = "NVIDIA GeForce RTX 5090";
+    memoryMiB = 32607;
+    computeCapability = "12.0";
+  };
+
+  # Fact: servers on a host that declares its card, of an entry with its model's files and one without, and one that
+  # runs on a card it doesn't declare.
+  engineCfg = evalHost {
+    cudaCapabilities = null;
+    gpus = [ card ];
+    report.enable = true;
+    servers = {
+      chat = server {
+        id = 1;
+        model = "Qwen/Qwen3-8B";
+        revision = commit;
+        chatTemplate = template;
+        files."config.json" = "0000000000000000000000000000000000000000000000000000000000000000";
+        servedModelNames = [ "chat" ];
+        extraArgs = [ "--max-num-seqs=4" ];
+        environment.A = "entry";
+      };
+      unnamed = server {
+        id = 2;
+        model = "Qwen/Qwen3-14B";
+        revision = commit;
+        chatTemplate = template;
+        files."config.json" = "1111111111111111111111111111111111111111111111111111111111111111";
+      };
+      unpinned = server {
+        id = 3;
+        model = "Qwen/Qwen3-32B";
+        revision = commit;
+        chatTemplate = template;
+      };
+      elsewhere = server {
+        id = 4;
+        model = "Qwen/Qwen3-4B";
+        revision = commit;
+        chatTemplate = template;
+        allowedGPUs = [ 1 ];
+      };
+    };
+  };
+  engineReport =
+    (lib.findFirst (p: lib.getName p == "vllm-report") null engineCfg.environment.systemPackages)
+    .report;
+
+  # Duplication: as chatddx's import reads a report into an engine (chatddx-administration/chatddx,
+  # src/chatddx/importers/o11n.py, `imported`).
+  imported =
+    name: files:
+    let
+      reported = engineReport.servers.${name};
+    in
+    digests.engine {
+      hardware = card // {
+        gpu = card.name;
+        driver = "595.99.02";
+      };
+      runtime = {
+        closure = reported.runtime;
+        inherit (reported.package) version;
+      };
+      model = digests.model {
+        repo = reported.model;
+        inherit (reported) revision;
+        inherit files;
+      };
+      chatTemplate = builtins.hashFile "sha256" reported.chat_template;
+      argv = reported.extra_args;
+      env = removeAttrs reported.environment [
+        "CUDA_HOME"
+        "CUDA_VISIBLE_DEVICES"
+        "HF_HOME"
+        "HF_HUB_CACHE"
+        "HF_HUB_OFFLINE"
+        "TIKTOKEN_ENCODINGS_BASE"
+        "GLOO_SOCKET_IFNAME"
+        "NCCL_SOCKET_IFNAME"
+        "VLLM_HOST_IP"
+      ];
+    };
+
+  world = builtins.fromTOML (builtins.readFile ./vllm-engines/engines.toml);
+  endpoints = (builtins.fromTOML (builtins.readFile ./vllm-engines/endpoints.toml)).endpoint;
 
   pinned = import pin { inherit (pkgs.stdenv.hostPlatform) system; };
   inherit (import stub { inherit (pkgs.stdenv.hostPlatform) system; }) vllm;
@@ -688,6 +784,77 @@ in
         };
       };
     };
+  };
+
+  # Policy: the digest of each engine chatddx imported, from what it pinned, is the one chatddx gave it.
+  test_vllm_engine_digest = {
+    expr = lib.mapAttrs (
+      _: engine:
+      let
+        model = world.local_model.${engine.model};
+      in
+      digests.engine {
+        hardware = {
+          inherit (engine.hardware) gpu driver;
+          computeCapability = lib.concatMapStringsSep "." toString engine.hardware.compute_capability;
+          memoryMiB = engine.hardware.vram_mib;
+        };
+        inherit (engine) runtime;
+        model = digests.model {
+          inherit (model) repo revision;
+          files = lib.listToAttrs (map (file: lib.nameValuePair file.path file.sha256) model.files);
+        };
+        chatTemplate = engine.chat_template;
+        argv = engine.argv or [ ];
+        env = engine.env or { };
+      }
+    ) world.local_engine;
+    expected = lib.mapAttrs (_: endpoint: endpoint.engine) endpoints;
+  };
+
+  # Policy: a server whose engine the org pins answers to it first, as chatddx's import of its report has it, then to
+  # its entry's names, or its model when the entry has none; one without its model's files answers as it did.
+  test_vllm_engine_served_names = {
+    expr = lib.mapAttrs (_: server: server.served_model_names) (
+      removeAttrs engineReport.servers [ "elsewhere" ]
+    );
+    expected = {
+      chat = [
+        (imported "chat" {
+          "config.json" = "0000000000000000000000000000000000000000000000000000000000000000";
+        })
+        "chat"
+      ];
+      unnamed = [
+        (imported "unnamed" {
+          "config.json" = "1111111111111111111111111111111111111111111111111111111111111111";
+        })
+        "Qwen/Qwen3-14B"
+      ];
+      unpinned = [ ];
+    };
+  };
+
+  test_vllm_engine_argv = {
+    expr = lib.take 3 (lib.drop 7 engineReport.servers.chat.argv);
+    expected = [
+      "--served-model-name"
+      (imported "chat" {
+        "config.json" = "0000000000000000000000000000000000000000000000000000000000000000";
+      })
+      "chat"
+    ];
+  };
+
+  test_vllm_engine_undeclared_card = {
+    expr = map (assertion: assertion.message) (
+      lib.filter (
+        assertion: !assertion.assertion && lib.hasPrefix "service.vllm" assertion.message
+      ) engineCfg.assertions
+    );
+    expected = [
+      "service.vllm.hosts.testhost.servers.elsewhere runs on GPUs 1, which service.vllm.hosts.testhost.gpus doesn't all declare: declare each, or allow only those it does."
+    ];
   };
 
   test_vllm_assertions = {

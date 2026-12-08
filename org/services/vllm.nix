@@ -76,6 +76,31 @@ in
       default = null;
       example = [ "12.0" ];
     };
+    gpus = lib.mkOption {
+      description = "the host's NVIDIA cards, by their index, as nvidia-smi has them";
+      type = lib.types.listOf (
+        lib.types.submodule {
+          options = {
+            name = lib.mkOption {
+              description = "the card's name";
+              type = lib.types.str;
+              example = "NVIDIA GeForce RTX 5090";
+            };
+            memoryMiB = lib.mkOption {
+              description = "the card's total memory, in MiB";
+              type = lib.types.ints.positive;
+              example = 32607;
+            };
+            computeCapability = lib.mkOption {
+              description = "the card's CUDA compute capability";
+              type = lib.types.strMatching "[0-9]+\\.[0-9]+";
+              example = "12.0";
+            };
+          };
+        }
+      );
+      default = [ ];
+    };
     report.enable = lib.mkEnableOption "an HTTP endpoint on the service's vpn reporting what each server runs";
     servers = lib.mkOption {
       description = "the vllm servers on the host, by name, each an entry of service.vllm.library attached to the host";

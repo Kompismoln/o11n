@@ -1,0 +1,49 @@
+# Copied from chatddx-administration/chatddx's worlds/kompismoln/endpoints.toml at fd68f45, which chatddx wrote.
+# Written by `chatddx import-engine http://vllm-pelle.data.int.kompismoln.se http://vllm-malborg.data.int.kompismoln.se http://vllm-aquaman.data.int.kompismoln.se`.
+# Where the engines in engines.toml are served, and where their hosts
+# keep what they pin; import again rather than edit. A World inventory
+# includes it.
+
+[endpoint."qwen3-8b@pelle"]
+engine = "sha256:3a3449d42652f7ea033670108f192255a29d0466ba9204f232fc6b6d133c1720"
+url = "http://qwen3-8b-4da05a8.data.int.kompismoln.se/v1/"
+host = "pelle"
+capacity = 1
+
+[endpoint."gpt-oss-20b@malborg"]
+engine = "sha256:31505afe6b38a1dee649a48ccce998476f0e5de994adbc924e02f66fbf07ce21"
+url = "http://gpt-oss-20b-6cee5e8.data.int.kompismoln.se/v1/"
+host = "malborg"
+capacity = 4
+
+[endpoint."medgemma-2-e4b@aquaman"]
+engine = "sha256:727aed5dd18d568fa4eef9b32847db92a7a1a06e6a0223ee81cc22ab888f02ce"
+url = "http://medgemma-2-e4b-394ee9f.data.int.kompismoln.se/v1/"
+host = "aquaman"
+capacity = 4
+
+[endpoint."qwen38-27b@aquaman"]
+engine = "sha256:8cbe30892eec3e0324d0ed07fd58fff61bcc6541ea6974728bb0a65daa8092ab"
+url = "http://qwen38-27b-6128240.data.int.kompismoln.se/v1/"
+host = "aquaman"
+capacity = 2
+
+[host.pelle.models]
+"sha256:a22391757f4757a1798ec6f4a599bbd988ff2fedd70685af9931dfe869d292c7" = "/srv/models/huggingface/models--Qwen--Qwen3-8B-AWQ/snapshots/4da05a8edb55c6046cce958586c33b61da07bb79"
+
+[host.pelle.templates]
+e132ae041e1217b5e1114eb9dc292484a7f478df945d72fa49ba01b88d8ec01a = "/nix/store/sxqqnn8jqlch6nklh7g2rwfkz29ya33x-chat_template.jinja"
+
+[host.malborg.models]
+"sha256:35894394c8c917e2db3954b71d78bda2f3d955d044d20f94231a2a77d3dbad4b" = "/srv/models/huggingface/models--openai--gpt-oss-20b/snapshots/6cee5e81ee83917806bbde320786a8fb61efebee"
+
+[host.malborg.templates]
+a4c9919cbbd4acdd51ccffe22da049264b1b73e59055fa58811a99efbd7c8146 = "/nix/store/b2wrirjmiw1zk4ciprdgpvjk12cximh9-chat_template.jinja"
+
+[host.aquaman.models]
+"sha256:9ee509e6c58e749ed38640500d879f3f42e76d195a8f67e41592b069502e8319" = "/srv/models/huggingface/models--google--medgemma-2-E4B-it/snapshots/394ee9f08c07a240872abc64a7b63e0bb8cbc13b"
+"sha256:d23439a0afcbacbc060d483c774a17681a3f0e16e28bd02347306687b650e74f" = "/srv/models/huggingface/models--Inferact--Qwen3.8-27B-NVFP4/snapshots/6128240ebaf4eaa7bad2b3d1c72c37d677c5f462"
+
+[host.aquaman.templates]
+0a2c8073c878ab1da004bee933a998606537bbb62016310352c7285c3f01c5b5 = "/nix/store/3744q06bkhibpfgk045x6zj4cmdzh7hz-chat_template.jinja"
+c3cf9e34abf4f9e36c2d72165aa9c132d3e2a725b6c2586aaa3a8af9d7a81041 = "/nix/store/5cyijfkwb3866a6x765wvzdamgvk3vfy-chat_template.jinja"

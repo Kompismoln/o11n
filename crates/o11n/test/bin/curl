@@ -10,6 +10,7 @@ args=("$@") url=''
 for ((i = 0; i < $#; i++)); do
 	[[ ${args[i]} != http* ]] || url=${args[i]}
 	[[ ${args[i]} != -H || ${args[i + 1]} != @* ]] || cat "${args[i + 1]#@}" >>"$BATS_TEST_TMPDIR/curl"
+	[[ ${args[i]} != --output ]] || exec >"${args[i + 1]}"
 done
 token='{"access_token": "token"}'
 realm='{"smtpServer": {"host": "mail.example.com", "password": "**********"}}'
@@ -49,6 +50,12 @@ case $url in
 	printf '{"sha": "%s"}' "${HF_MAIN:-0123456789abcdef0123456789abcdef01234567}"
 	exit
 	;;
+# Fact: the Hub lists a commit's files, the sha256 of those Git LFS keeps with them, and answers a file at the commit
+# with its path there, as it does chat_template.jinja.
+*/api/models/*/revision/*\?blobs=true)
+	printf '{"siblings": [{"rfilename": "chat_template.jinja"}, {"rfilename": "original/config.json"}, {"rfilename": "model.safetensors", "lfs": {"sha256": "%s"}}]}' "${HF_LFS:-ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789}"
+	exit
+	;;
 */resolve/*/chat_template.jinja)
 	if [[ -n ${HF_NO_TEMPLATE:-} ]]; then
 		printf 'Entry not found'
@@ -60,6 +67,10 @@ case $url in
 		exit
 	fi
 	printf '{# %s #}\n' "${url#*/resolve/}"
+	exit
+	;;
+*/resolve/*)
+	printf '%s\n' "${url#*/resolve/}"
 	exit
 	;;
 *:8096/health)

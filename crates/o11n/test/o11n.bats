@@ -646,7 +646,7 @@ EOF
   git ls-files --error-unmatch hosts/testhost/facter.json >/dev/null
 }
 
-@test "models writes, once for each Hub model of the library's entries, the commit at its main and the chat template there, and stages them" {
+@test "models writes, once for each Hub model of the library's entries, the commit at its main, the sha256 of each of its files there and the chat template there, and stages them" {
   git init -q .
   HF_TOKEN=hf_test run o11n models
   succeeds
@@ -656,7 +656,12 @@ EOF
   [ "$(cat $qwen/refs/main)" = 0123456789abcdef0123456789abcdef01234567 ]
   [ "$(wc -c <$qwen/refs/main)" = 40 ]
   [ "$(cat $qwen/chat_template.jinja)" = '{# 0123456789abcdef0123456789abcdef01234567/chat_template.jinja #}' ]
-  git ls-files --error-unmatch $qwen/refs/main $qwen/chat_template.jinja library/models--openai--gpt-oss-20b/refs/main >/dev/null
+  commit=0123456789abcdef0123456789abcdef01234567
+  template=$(printf '{# %s #}\n' "$commit/chat_template.jinja" | sha256sum | cut -d' ' -f1)
+  config=$(printf '%s\n' "$commit/original/config.json" | sha256sum | cut -d' ' -f1)
+  [ "$(cat $qwen/files.json)" = "$(printf '{\n  "chat_template.jinja": "%s",\n  "model.safetensors": "%s",\n  "original/config.json": "%s"\n}' \
+    "$template" abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789 "$config")" ]
+  git ls-files --error-unmatch $qwen/refs/main $qwen/files.json $qwen/chat_template.jinja library/models--openai--gpt-oss-20b/refs/main >/dev/null
   [ "$(grep -c 'revision/main' "$BATS_TEST_TMPDIR/curl")" = 2 ]
   grep -q 'Authorization: Bearer hf_test' "$BATS_TEST_TMPDIR/curl"
   [ ! -e library/models--nix--store ]

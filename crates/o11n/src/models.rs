@@ -1,5 +1,9 @@
+use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::path::PathBuf;
 use std::process::Command;
+
+use sha2::{Digest, Sha256};
 
 use crate::Error;
 use crate::status::curl;
@@ -19,7 +23,7 @@ fn endpoint() -> String {
 struct Hub {
     endpoint: String,
     headers: Option<PathBuf>,
-    _temp: TempDir,
+    temp: TempDir,
 }
 
 impl Hub {
@@ -32,11 +36,11 @@ impl Hub {
         Ok(Self {
             endpoint: endpoint(),
             headers,
-            _temp: temp,
+            temp,
         })
     }
 
-    fn get(&self, path: &str) -> Result<String, Error> {
+    fn request(&self, path: &str) -> Command {
         let mut curl: Command = curl();
         // Fact: the Hub answers a file at a commit with a 307 to its resolve cache, whose body --fail-with-body takes
         // for the file.
@@ -44,7 +48,54 @@ impl Hub {
         if let Some(headers) = &self.headers {
             curl.arg("-H").arg(format!("@{}", headers.display()));
         }
-        run(curl.arg(format!("{}/{path}", self.endpoint)), None)
+        curl.arg(format!("{}/{path}", self.endpoint));
+        curl
+    }
+
+    fn get(&self, path: &str) -> Result<String, Error> {
+        run(&mut self.request(path), None)
+    }
+
+    fn download(&self, path: &str) -> Result<Vec<u8>, Error> {
+        let file = self.temp.path().join("download");
+        run(self.request(path).arg("--output").arg(&file), None)?;
+        std::fs::read(&file).map_err(|e| Error::new(format!("{}: {e}", file.display())))
+    }
+
+    // Fact: the Hub lists a commit's files, with the sha256 of each that Git LFS keeps, which the others' download
+    // gives.
+    fn files(&self, model: &str, commit: &str) -> Result<BTreeMap<String, String>, Error> {
+        let answer = self.get(&format!("api/models/{model}/revision/{commit}?blobs=true"))?;
+        let siblings = serde_json::from_str::<serde_json::Value>(&answer)
+            .ok()
+            .and_then(|value| value.get("siblings")?.as_array().cloned())
+            .ok_or_else(|| Error::new(format!("the Hub lists no files of {model} at {commit}: {answer}")))?;
+        let mut files = BTreeMap::new();
+        for sibling in &siblings {
+            let path = sibling
+                .get("rfilename")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| {
+                    Error::new(format!(
+                        "the Hub lists a file of {model} at {commit} without a name: {sibling}"
+                    ))
+                })?;
+            let lfs = sibling
+                .get("lfs")
+                .and_then(|lfs| lfs.get("sha256")?.as_str())
+                .map(str::to_ascii_lowercase);
+            let sha256 = match lfs {
+                Some(sha256) => sha256,
+                None => Sha256::digest(self.download(&format!("{model}/resolve/{commit}/{path}"))?)
+                    .iter()
+                    .fold(String::new(), |mut hex, byte| {
+                        let _ = write!(hex, "{byte:02x}");
+                        hex
+                    }),
+            };
+            files.insert(path.to_owned(), sha256);
+        }
+        Ok(files)
     }
 
     fn commit(&self, model: &str) -> Result<String, Error> {
@@ -59,7 +110,7 @@ impl Hub {
 }
 
 impl Org {
-    // Dependency: org/services/vllm-library.nix reads an entry's revision and chat template from there.
+    // Dependency: org/services/vllm-library.nix reads an entry's revision, files and chat template from there.
     pub fn models(&self, entries: &[String]) -> Result<(), Error> {
         let library = &self.export.library;
         let mut models: Vec<&str> = Vec::new();
@@ -86,9 +137,14 @@ impl Org {
             let template = hub
                 .get(&format!("{model}/resolve/{commit}/chat_template.jinja"))
                 .map_err(|e| Error::new(format!("{model} at {commit}: {e}")))?;
+            let files = hub
+                .files(model, commit.as_str())
+                .map_err(|e| Error::new(format!("{model} at {commit}: {e}")))?;
+            let files = serde_json::to_string_pretty(&files).map_err(|e| Error::new(e.to_string()))? + "\n";
             let details = format!("library/models--{}", model.replace('/', "--"));
             for (file, contents) in [
                 ("refs/main", commit.as_str()),
+                ("files.json", files.as_str()),
                 ("chat_template.jinja", template.as_str()),
             ] {
                 let relative = format!("{details}/{file}");

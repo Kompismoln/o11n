@@ -1,0 +1,130 @@
+# Copied from chatddx-administration/chatddx's worlds/kompismoln/engines.toml at fd68f45, which chatddx wrote.
+# Written by `chatddx import-engine http://vllm-pelle.data.int.kompismoln.se http://vllm-malborg.data.int.kompismoln.se http://vllm-aquaman.data.int.kompismoln.se`.
+# The models and engines its hosts serve; import again rather than edit.
+# Where they're served: endpoints.toml.
+
+[local_model.qwen3-8b]
+repo = "Qwen/Qwen3-8B-AWQ"
+revision = "4da05a8edb55c6046cce958586c33b61da07bb79"
+files = [
+  { path = ".gitattributes", sha256 = "34448b82c17d60fec9b65b1f093c115ddbaadc04beb1b0140b6bfed2e012a930" },
+  { path = "LICENSE", sha256 = "5de36594c10839788a8c589443a8ef9d8b8d17c65a1b5807206ae037fc36c6bd" },
+  { path = "README.md", sha256 = "5c397e99916138e00686567882ea1308524c95c2962f05d0ef57ebfa0d2c81fb" },
+  { path = "config.json", sha256 = "7457674d8044143cd4159e47deecf28fd6698a9826569094b60d7bead8f351ee" },
+  { path = "generation_config.json", sha256 = "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2" },
+  { path = "merges.txt", sha256 = "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5" },
+  { path = "model-00001-of-00002.safetensors", sha256 = "6e112429856bc65e3837a9f38d6f6b71ffdda832cb46299a12f4fa8f6352516e" },
+  { path = "model-00002-of-00002.safetensors", sha256 = "20c2d6366ab85c90786ccdd829cd2b9e7d30ef3b2ebbb998280e7e4014b542ff" },
+  { path = "model.safetensors.index.json", sha256 = "ad18bc45a440aea0a3298ddfd41d01c48eb9afbd94345f6176c4290e1b524175" },
+  { path = "tokenizer.json", sha256 = "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4" },
+  { path = "tokenizer_config.json", sha256 = "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101" },
+  { path = "vocab.json", sha256 = "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910" },
+]
+
+[local_engine."qwen3-8b@pelle"]
+description = "Qwen/Qwen3-8B-AWQ on pelle, as its o11n.vllm report has it."
+tags = ["pelle"]
+model = "qwen3-8b"
+hardware = { gpu = "NVIDIA GeForce RTX 3070", compute_capability = [8, 6], vram_mib = 8192, driver = "595.99.02" }
+runtime = { version = "0.24.0", closure = "/nix/store/dz76pcgj6v4sngh4cwfh6z5qwav8h6m3-vllm-runtime" }
+chat_template = "e132ae041e1217b5e1114eb9dc292484a7f478df945d72fa49ba01b88d8ec01a"
+argv = ["--enforce-eager", "--gpu-memory-utilization=0.95", "--max-model-len=8192", "--max-num-seqs=1", "--enable-prefix-caching", "--tool-call-parser=hermes", "--enable-auto-tool-choice"]
+env = { FLASHINFER_EXTRA_LDFLAGS = "-L$cuda_home/lib -L$cuda_home/lib/stubs", VLLM_USE_FLASHINFER_SAMPLER = "0" }
+
+[local_model.gpt-oss-20b]
+repo = "openai/gpt-oss-20b"
+revision = "6cee5e81ee83917806bbde320786a8fb61efebee"
+files = [
+  { path = ".gitattributes", sha256 = "34448b82c17d60fec9b65b1f093c115ddbaadc04beb1b0140b6bfed2e012a930" },
+  { path = "LICENSE", sha256 = "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd" },
+  { path = "README.md", sha256 = "03c2fcf292549176757b85c911e7dcf527aef3e4241d64b6caec94af3ecf3ac2" },
+  { path = "USAGE_POLICY", sha256 = "d6387ef7985019c45db8d9801e6ac5fd9f98f02b9f1c56f8c5af80c3e8f385d0" },
+  { path = "chat_template.jinja", sha256 = "a4c9919cbbd4acdd51ccffe22da049264b1b73e59055fa58811a99efbd7c8146" },
+  { path = "config.json", sha256 = "3a2a26ded679375b7928ddeca59764df7cea83220c1961035f6d6e232659e9ce" },
+  { path = "generation_config.json", sha256 = "f9970ada892d2d1f72e3ed0a6535ccebadd11897318794ca671d8c7014c957da" },
+  { path = "metal/model.bin", sha256 = "725b7f996b5a226d922f034a731aefc398652f670dcafc2efd78620509a0fef1" },
+  { path = "model-00000-of-00002.safetensors", sha256 = "16d0f997dcfc4462089d536bffe51b4bcea2f872f5c430be09ef8ed392312427" },
+  { path = "model-00001-of-00002.safetensors", sha256 = "4fbe328ab445455d6f58dc73852b85873bd626986310abd91cd4d2ce3245eaea" },
+  { path = "model-00002-of-00002.safetensors", sha256 = "a18106b209e9ab35c3406db4f6f12a927364a058b21e9d1373d682e20674b303" },
+  { path = "model.safetensors.index.json", sha256 = "0e085b977c4c9942f85938828e8c989ed7d5cdabf852e4da6a67c116cd502cd1" },
+  { path = "original/config.json", sha256 = "317522155fc243327ee341857d0c752d0094a0817e0e9aee2890d5ad8e009e04" },
+  { path = "original/dtypes.json", sha256 = "566c9e6aded8957f41f1589cabaf73e39f2d1fcda3351d63efdfb7e9e78d376b" },
+  { path = "original/model.safetensors", sha256 = "3340a61d1a0391e8c5b5d3463d18d4c48129a84bbc04a554c762c99020aa06ed" },
+  { path = "special_tokens_map.json", sha256 = "dd5e191d20c12d2fee1da5bae14ca1db0f5f4215300af691f23cdee97120a293" },
+  { path = "tokenizer.json", sha256 = "0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3" },
+  { path = "tokenizer_config.json", sha256 = "9279e942392b742d633c7adbb89ebe002c98399db8926a7af5125c726f404070" },
+]
+
+[local_engine."gpt-oss-20b@malborg"]
+description = "openai/gpt-oss-20b on malborg, as its o11n.vllm report has it."
+tags = ["malborg"]
+model = "gpt-oss-20b"
+hardware = { gpu = "NVIDIA GeForce RTX 5090", compute_capability = [12, 0], vram_mib = 32607, driver = "595.99.02" }
+runtime = { version = "0.24.0", closure = "/nix/store/lcyb7jk0zcm1pjwmgygg5whca00fp3fl-vllm-runtime" }
+chat_template = "a4c9919cbbd4acdd51ccffe22da049264b1b73e59055fa58811a99efbd7c8146"
+argv = ["--gpu-memory-utilization=0.95", "--max-model-len=32768", "--max-num-seqs=4", "--enable-prefix-caching", "--tool-call-parser=openai", "--enable-auto-tool-choice", "--reasoning-parser=openai_gptoss"]
+env = { FLASHINFER_EXTRA_LDFLAGS = "-L$cuda_home/lib -L$cuda_home/lib/stubs", VLLM_SYSTEM_START_DATE = "2026-10-07", VLLM_USE_FLASHINFER_SAMPLER = "0" }
+
+[local_model.medgemma-2-e4b]
+repo = "google/medgemma-2-E4B-it"
+revision = "394ee9f08c07a240872abc64a7b63e0bb8cbc13b"
+files = [
+  { path = ".gitattributes", sha256 = "34448b82c17d60fec9b65b1f093c115ddbaadc04beb1b0140b6bfed2e012a930" },
+  { path = "README.md", sha256 = "9bfebb822981329745ed8fc53eb97a77a5df5cbf39e6db018689dedcc79b8cf3" },
+  { path = "chat_template.jinja", sha256 = "0a2c8073c878ab1da004bee933a998606537bbb62016310352c7285c3f01c5b5" },
+  { path = "config.json", sha256 = "aa9b35f7e68b4ff8686f94ab7d9ca327906dd4a2a4b406ce3fa5560cceee0b86" },
+  { path = "generation_config.json", sha256 = "098fa7dccb5c1cc397998b9ec6110e6ecf4863301b9d9ed3de46cdd5578a1ff8" },
+  { path = "model.safetensors", sha256 = "f6e91c28d320047ccdb62d5a066671ef66bf7674736671aa61d80899a900d291" },
+  { path = "processor_config.json", sha256 = "8abe3a25412c8cc353b1eec6b333423f0e1d6f114b709dfe9981d81bcab1fefb" },
+  { path = "tokenizer.json", sha256 = "cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f" },
+  { path = "tokenizer_config.json", sha256 = "e1362ea24e613159d88c857b109c03d0f4e9e5134d3f6dbdc46a2a45caa8becf" },
+]
+
+[local_engine."medgemma-2-e4b@aquaman"]
+description = "google/medgemma-2-E4B-it on aquaman, as its o11n.vllm report has it."
+tags = ["aquaman"]
+model = "medgemma-2-e4b"
+hardware = { gpu = "NVIDIA GeForce RTX 5090", compute_capability = [12, 0], vram_mib = 32607, driver = "615.78.08" }
+runtime = { version = "0.34.0", closure = "/nix/store/dilsfs3dd19i5avskxnm9pyafpxwa41p-vllm-runtime" }
+chat_template = "0a2c8073c878ab1da004bee933a998606537bbb62016310352c7285c3f01c5b5"
+argv = ["--enable-prefix-caching", "--tool-call-parser=gemma4", "--enable-auto-tool-choice", "--reasoning-parser=gemma4", "--gpu-memory-utilization=0.85", "--max-model-len=32768", "--max-num-seqs=4", "--no-enable-flashinfer-autotune", "--attention-backend=FLASHINFER", "--mm-encoder-attn-backend=TORCH_SDPA"]
+env = { FLASHINFER_EXTRA_LDFLAGS = "-L$cuda_home/lib -L$cuda_home/lib/stubs", PYTHONPATH = "/nix/store/ciq7pbkqy1c8xj9rnqdr1z3bc0qzymmp-python3.14-quack-kernels-0.6.5/lib/python3.14/site-packages:/nix/store/mri2f3dzvsvg5s1kcrp8a3jhrnylrqyk-python3.14-torch-c-dlpack-ext-0.1.5/lib/python3.14/site-packages", VLLM_USE_FLASHINFER_SAMPLER = "0" }
+
+[local_model.qwen38-27b]
+repo = "Inferact/Qwen3.8-27B-NVFP4"
+revision = "6128240ebaf4eaa7bad2b3d1c72c37d677c5f462"
+files = [
+  { path = ".gitattributes", sha256 = "34448b82c17d60fec9b65b1f093c115ddbaadc04beb1b0140b6bfed2e012a930" },
+  { path = "LICENSE", sha256 = "50cbab8a892c5f2993b8c7351a99182507472def3b1374558308605d99b86b32" },
+  { path = "README.md", sha256 = "094de7491d7ff2ce56cd672ddd2da1bb48b62425b626d93f8638fc22b9eaf560" },
+  { path = "chat_template.jinja", sha256 = "c3cf9e34abf4f9e36c2d72165aa9c132d3e2a725b6c2586aaa3a8af9d7a81041" },
+  { path = "config.json", sha256 = "267be2125ee2ec272555748c87cc636b25a96107946f05491bd6043151c7fe4e" },
+  { path = "crc32.txt", sha256 = "8d45dbf39b2f50a00926c54bff6d520403b9b7f777c5419b68a5137a090e05cd" },
+  { path = "generation_config.json", sha256 = "d0dbf670c6a372817b2ff92d5d47e3130d35de9c3a7164ba455fd7a88255b362" },
+  { path = "hf_quant_config.json", sha256 = "0c1004d622f835eef17ba193d8e966ecfd2d5218cbc8d25b7effff8cb4011893" },
+  { path = "merges.txt", sha256 = "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d" },
+  { path = "model-00001-of-00006.safetensors", sha256 = "4b71c5d9d5027c88d1df9f53b93ad77b8d5e428d5d6f75ae42063704d94930b9" },
+  { path = "model-00002-of-00006.safetensors", sha256 = "d0ceb042ef003ec63e00203823eb70d4815c9fc0430ba04a5442b6b8bde19093" },
+  { path = "model-00003-of-00006.safetensors", sha256 = "b633a26c1d3b97bf061585363b99d4c01650b4e3f6d0cbb18e7c7e03ca2de1e4" },
+  { path = "model-00004-of-00006.safetensors", sha256 = "485ea312626e2d1f3a820d9f7545809cef1e2e77414e3977a61d32dacd370bd0" },
+  { path = "model-00005-of-00006.safetensors", sha256 = "2aa61bab1ed252fe3cdb479286b5b7add7e8ad567501add5f6eeef3987b03d31" },
+  { path = "model-00006-of-00006.safetensors", sha256 = "8214cd21a46832380c06be552c42d9514c6cc9f27d98e09e2a09e36a8bd6e6ce" },
+  { path = "model.safetensors.index.json", sha256 = "f9ba0436d933e2362fb1bfa0508931c28b68f1fddbd5b94e6d50712e36a0636c" },
+  { path = "nvfp4_experts_mtp.safetensors", sha256 = "c2b7cb6987e40f13b1ab6e552958afe47a759f86cac0c3c4a1c29f606dc080ef" },
+  { path = "preprocessor_config.json", sha256 = "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516" },
+  { path = "safetensors-md5sum.txt", sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+  { path = "tokenizer.json", sha256 = "0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3" },
+  { path = "tokenizer_config.json", sha256 = "5a205aa76328f59df93a9091d0496aeda4615c6b0c495cbd37e14c79c0cd0f94" },
+  { path = "video_preprocessor_config.json", sha256 = "7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13" },
+  { path = "vocab.json", sha256 = "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003" },
+]
+
+[local_engine."qwen38-27b@aquaman"]
+description = "Inferact/Qwen3.8-27B-NVFP4 on aquaman, as its o11n.vllm report has it."
+tags = ["aquaman"]
+model = "qwen38-27b"
+hardware = { gpu = "NVIDIA GeForce RTX 5090", compute_capability = [12, 0], vram_mib = 32607, driver = "615.78.08" }
+runtime = { version = "0.34.0", closure = "/nix/store/dilsfs3dd19i5avskxnm9pyafpxwa41p-vllm-runtime" }
+chat_template = "c3cf9e34abf4f9e36c2d72165aa9c132d3e2a725b6c2586aaa3a8af9d7a81041"
+argv = ["--gpu-memory-utilization=0.88", "--kv-cache-memory=3058696192", "--kv-cache-dtype=fp8", "--language-model-only", "--max-model-len=61440", "--max-num-seqs=2", "--limit-mm-per-prompt={\"image\":0,\"video\":0}", "--enable-prefix-caching", "--tool-call-parser=qwen3_coder", "--enable-auto-tool-choice", "--reasoning-parser=qwen3", "--no-enable-flashinfer-autotune", "--attention-backend=FLASHINFER", "--mm-encoder-attn-backend=TORCH_SDPA"]
+env = { FLASHINFER_EXTRA_LDFLAGS = "-L$cuda_home/lib -L$cuda_home/lib/stubs", PYTHONPATH = "/nix/store/ciq7pbkqy1c8xj9rnqdr1z3bc0qzymmp-python3.14-quack-kernels-0.6.5/lib/python3.14/site-packages:/nix/store/mri2f3dzvsvg5s1kcrp8a3jhrnylrqyk-python3.14-torch-c-dlpack-ext-0.1.5/lib/python3.14/site-packages", VLLM_USE_FLASHINFER_SAMPLER = "0" }

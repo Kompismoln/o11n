@@ -59,8 +59,9 @@ to, if any:
 - `nixpkgs` names the org's input whose vLLM serves it, or null for the host's: each server's package set is imported
   from it with the host's nixpkgs config and overlays, so a server moves only when its input does
 - `model` is a Hugging Face model ID, or a path in the Nix store; `revision`, the model's commit a host downloads and
-  serves, and `chatTemplate`, the template every request goes through, are by default the org's
-  `library/models--<org>--<name>/refs/main` and `chat_template.jinja`, which `o11n models` writes
+  serves, `files`, the sha256 of each of its files at that commit by its path there, and `chatTemplate`, the template
+  every request goes through, are by default the org's `library/models--<org>--<name>/refs/main`, `files.json` and
+  `chat_template.jinja`, which `o11n models` writes, and null for a model without `files.json`
 - `servedModelNames`, `extraArgs` and `environment` are `vllm serve`'s, for the model on its vLLM.
 
 ## A server
@@ -106,13 +107,36 @@ on its vpn (`org/vpn.nix`, `docs/parts/vpns.md`).
 - A server whose entry's name isn't lowercase letters, digits and inner hyphens, or whose `label` is longer than a DNS
   label's 63 characters, fails evaluation, as does a host with servers or a report but not on the service's `vpn`.
 
+## Its engine
+
+chatddx names what a server serves by its engine, the sha256 of what pins how vLLM computes there: the card it runs on
+and the host's driver, its vLLM's version and the store path of its runtime, its model's files at its revision, its chat
+template's hash, its `extraArgs`, and its environment but the host's and the network's (chatddx-administration/chatddx,
+`src/chatddx/factors/engine.py`). `chatddx import-engine` reads them from the report, and a server that doesn't answer
+to its engine is reported as `endpoint.served_name`.
+
+A server answers to its engine first, then to its entry's `servedModelNames`, or its model when the entry names none,
+when evaluation knows all of it (`nixos/services/vllm.nix`, `lib/engine-digest.nix`):
+
+- `service.vllm.hosts.<host>.gpus` (`org/services/vllm.nix`) declares the host's cards by index, each's `name`,
+  `memoryMiB` and `computeCapability` as `nvidia-smi` has them, as
+  `[{ name = "NVIDIA GeForce RTX 5090", memoryMiB = 32607, computeCapability = "12.0" }]`, of which the server's
+  `allowedGPUs` is one; the driver is the version of the host's `hardware.nvidia.package`
+- its entry's `files` and a commit as its `revision`.
+
+A server without them, or on more than one card, answers as its entry says alone, and a server on a card `gpus` doesn't
+declare, when it declares any, fails evaluation. Any of what an engine pins changes it, a nixpkgs that moves the
+server's runtime as much as a new driver, and with it the name chatddx asks the server by.
+
 ## The models
 
 `o11n models [entry]...` (`crates/o11n/src/models.rs`), on the operator's machine, asks the Hugging Face Hub, at
 `HF_ENDPOINT` and with `HF_TOKEN` if they're set, for the commit the `main` of each entry's model is at, every entry's
-but those in the store by default, and writes it as `refs/main` and the model's `chat_template.jinja` at that commit
-beside it, in `library/`, and stages them; no host is asked. A model without a `chat_template.jinja` at that commit
-fails it. `HF_TOKEN="$(o11n secret show store-huggingface hf-token)"` asks with the store's own.
+but those in the store by default, and writes it as `refs/main`, the sha256 of each of the model's files at that commit
+as `files.json`, the Hub's own of those Git LFS keeps and of a download of the others, and the model's
+`chat_template.jinja` at that commit beside it, in `library/`, and stages them; no host is asked. A model without a
+`chat_template.jinja` at that commit fails it. `HF_TOKEN="$(o11n secret show store-huggingface hf-token)"` asks with the
+store's own.
 
 On the host, `vllm-download-<name>` downloads a server's model at its `revision` with `hf download`, as the
 `huggingface` store and with its `hf-token`, a Hugging Face access token, which a gated model takes and which the store
@@ -188,13 +212,16 @@ What a new nixpkgs, vLLM, model or card asks of a server, as serving Qwen3.8-27B
   with `cudaErrorUnsupportedPtxVersion`; the rest of vLLM, and FlashInfer, has kernels for the card. On a 12.0 card FA2
   is vLLM's first attention backend for the decoder, and for the vision encoder of a multimodal model:
   `--attention-backend=FLASHINFER` and `--mm-encoder-attn-backend=TORCH_SDPA` keep a server off it.
+- A Gemma 4 whose text config has `use_bidirectional_attention = "vision"`, as MedGemma 2 26B-A4B's, has an image's
+  tokens attend to each other both ways, which FlashInfer doesn't take ("partial multimodal token full attention not
+  supported"): `--attention-backend=TRITON_ATTN` does, or `--language-model-only` leaves images out.
 - A model with linear attention layers, as Qwen3.8's, takes a Mamba cache block for each sequence it decodes, so
   `--max-num-seqs`, 256 by default, has to fit in what the weights leave.
 - vLLM's engine holds about 3.5 GiB, its CUDA context and what loads into it, before it measures the card's free memory
   at start, and counts it as another process's: on an RTX 5090 with nothing else on it, 27.91 of 31.44 GiB are free
-  then. `--gpu-memory-utilization`, 0.92 by default, above that share, 0.888, fails at start ("less than desired GPU
-  memory utilization"), and up to it leaves the KV cache nothing once warmup has run ("No available memory for the cache
-  blocks"), as it plans for memory the engine already holds.
+  then, and 27.54 for MedGemma 2 26B-A4B's. `--gpu-memory-utilization`, 0.92 by default, above that share, 0.888 and
+  0.876, fails at start ("less than desired GPU memory utilization"), and up to it leaves the KV cache nothing once
+  warmup has run ("No available memory for the cache blocks"), as it plans for memory the engine already holds.
 - What's left after warmup is the KV cache's, which `--kv-cache-memory` sets in bytes, skipping vLLM's memory profiling
   but not the check at start: Qwen3.8-27B-NVFP4 at `--max-num-seqs=4` took 24.27 GiB for its weights and non-torch
   memory, 1.73 GiB for its peak activation and 0.17 GiB for CUDA graphs, which leaves 1.6 GiB,

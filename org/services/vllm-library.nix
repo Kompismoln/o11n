@@ -69,6 +69,16 @@ in
         if builtins.pathExists ref then builtins.readFile ref else null;
       defaultText = lib.literalMD "the org's `library/models--<org>--<name>/refs/main`, if it exists";
     };
+    files = lib.mkOption {
+      description = "the sha256 of each file of the model at its revision, by its path there, or null";
+      type = lib.types.nullOr (lib.types.attrsOf lib.types.str);
+      default =
+        let
+          files = "${context.path}/${details}/files.json";
+        in
+        if builtins.pathExists files then builtins.fromJSON (builtins.readFile files) else null;
+      defaultText = lib.literalMD "the org's `library/models--<org>--<name>/files.json`, if it exists";
+    };
     chatTemplate = lib.mkOption {
       description = "the chat template every request goes through, by the path of a file in the org";
       type = context.types.orgFile;
