@@ -1,13 +1,13 @@
 import argparse
 import csv
 import hashlib
+import http.client
 import json
 import os
 import re
 import socket
 import subprocess
 import threading
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -211,22 +211,32 @@ def process(systemctl, server):
     }
 
 
-def _get(url):
-    with urllib.request.urlopen(url, timeout=5) as response:
+# Fact: a server's container lets in its own address alone besides localhost, so it's asked from that address.
+def _get(server, path):
+    address = server["address"]
+    connection = http.client.HTTPConnection(
+        address, server["port"], timeout=5, source_address=(address, 0)
+    )
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        if response.status != 200:
+            raise OSError(f"{path}: HTTP {response.status} {response.reason}")
         return json.loads(response.read())
+    finally:
+        connection.close()
 
 
 def served(server):
-    base = f"http://[{server['address']}]:{server['port']}"
     return {
-        "version": _get(base + "/version").get("version"),
+        "version": _get(server, "/version").get("version"),
         "models": [
             {
                 "id": m.get("id"),
                 "root": m.get("root"),
                 "max_model_len": m.get("max_model_len"),
             }
-            for m in _get(base + "/v1/models").get("data") or []
+            for m in _get(server, "/v1/models").get("data") or []
         ],
     }
 
