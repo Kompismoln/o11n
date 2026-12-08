@@ -25,7 +25,11 @@ and which failed, on a terminal each as it ends, with what it took, and in a git
 - `dev/check.sh stamped` ~0.3s, each change to a doc since `STAMPED`, or else `o11n-dev base`, stamped, as
   `dev/write.sh` stamps it
 - `dev/check.sh format` ~3.8s, the Nix, the Rust and the docs that hold no stamps pending, as `dev/write.sh` writes them
+<<<<<<< signed
 - `dev/check.sh lint` ~5.6s, statix, deadnix and shellcheck
+=======
+- `dev/check.sh lint` ~8.5s, statix, deadnix and shellcheck
+>>>>>>> @stamp
 - `dev/check.sh docs` ~2.1s, the references of the docs (`o11n-dev refs check`)
 <<<<<<< signed
 - `dev/check.sh parts` ~0.1s, that `dev/parts.toml` holds what it declares (`o11n-dev parts check`)

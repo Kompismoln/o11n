@@ -1461,3 +1461,14 @@
 2026-12-08T23:47:02Z	container	8.5	af546069	dev/check.sh lint
 2026-12-08T23:47:40Z	container	40.1	af546069	nix build .#stages.bats
 2026-12-08T23:51:02Z	container	248.8	af546069	nix-eval-jobs bats eval
+2026-12-08T23:53:19Z	container	0.3	eb90dad1	dev/check.sh parts
+2026-12-08T23:53:19Z	container	0.3	eb90dad1	dev/check.sh stamps
+2026-12-08T23:53:22Z	container	3.4	eb90dad1	dev/check.sh docs
+2026-12-08T23:53:26Z	container	7.0	eb90dad1	dev/check.sh format
+2026-12-08T23:53:28Z	container	8.8	eb90dad1	dev/check.sh index
+2026-12-08T23:53:29Z	container	9.9	eb90dad1	dev/check.sh lint
+2026-12-08T23:55:36Z	container	137.1	eb90dad1	nix-eval-jobs bats eval
+2026-12-08T23:56:00Z	container	0.2	eb90dad1	dev/check.sh parts
+2026-12-08T23:56:01Z	container	1.7	eb90dad1	dev/check.sh docs
+2026-12-08T23:56:03Z	container	3.5	eb90dad1	dev/check.sh format
+2026-12-08T23:56:04Z	container	4.6	eb90dad1	dev/check.sh lint
