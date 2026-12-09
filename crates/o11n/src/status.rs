@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
-use std::sync::{Mutex, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread::Scope;
 
 use crate::Error;
 use crate::builder::Builder;
@@ -105,6 +107,34 @@ pub enum Outcome {
     Ok,
     Fail(String),
     Skip(String),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Ok,
+    Fail,
+    Skip,
+}
+
+impl State {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Fail => "fail",
+            Self::Skip => "skip",
+        }
+    }
+}
+
+impl Outcome {
+    pub fn told(self) -> (State, String) {
+        match self {
+            Self::Ok => (State::Ok, String::new()),
+            Self::Fail(why) => (State::Fail, why),
+            Self::Skip(why) => (State::Skip, why),
+        }
+    }
 }
 
 // Policy: what an outcome can't be had without, as a secret the operator can't decrypt, makes it a skip, not a fail,
@@ -907,6 +937,42 @@ impl Org {
         curled(curl.stdin(std::process::Stdio::null())).map(|_| ())
     }
 
+    // Policy: an entity's checks run in order, one after another, so that a host's share a connection, and the entities
+    // side by side; once stopped, a worker starts no other.
+    pub fn spawn_checks<'scope>(
+        &'scope self,
+        scope: &'scope Scope<'scope, '_>,
+        planned: &'scope [(String, Check)],
+        stop: &'scope AtomicBool,
+        sender: &mpsc::Sender<(usize, Outcome)>,
+    ) {
+        let mut entities: Vec<Vec<usize>> = Vec::new();
+        for (index, (id, _)) in planned.iter().enumerate() {
+            match entities.iter_mut().find(|indices| planned[indices[0]].0 == *id) {
+                Some(indices) => indices.push(index),
+                None => entities.push(vec![index]),
+            }
+        }
+        let queue = Arc::new(Mutex::new(entities.into_iter()));
+        for _ in 0..WORKERS.min(planned.len()) {
+            let sender = sender.clone();
+            let queue = Arc::clone(&queue);
+            scope.spawn(move || {
+                while let Some(indices) = queue.lock().map(|mut queue| queue.next()).ok().flatten() {
+                    for index in indices {
+                        if stop.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        let (id, check) = &planned[index];
+                        if sender.send((index, self.check(id, check))).is_err() {
+                            return;
+                        }
+                    }
+                }
+            });
+        }
+    }
+
     pub fn status(&self, groups: &[String], list: bool, failed_only: bool) -> Result<(), Error> {
         let ids = self.export.expand(groups.iter().map(String::as_str))?;
         let planned = self.checks(&ids)?;
@@ -918,34 +984,11 @@ impl Org {
         }
         util::quiet();
         ssh::share()?;
-        // Policy: an entity's checks run in order, one after another, so that a host's share a connection, and the
-        // entities side by side.
-        let mut entities: Vec<Vec<usize>> = Vec::new();
-        for (index, (id, _)) in planned.iter().enumerate() {
-            match entities.iter_mut().find(|indices| planned[indices[0]].0 == *id) {
-                Some(indices) => indices.push(index),
-                None => entities.push(vec![index]),
-            }
-        }
-        let queue = Mutex::new(entities.into_iter());
         let (sender, receiver) = mpsc::channel();
         let mut failed = 0;
+        let unstopped = AtomicBool::new(false);
         std::thread::scope(|scope| {
-            for _ in 0..WORKERS.min(planned.len()) {
-                let sender = sender.clone();
-                let queue = &queue;
-                let planned = &planned;
-                scope.spawn(move || {
-                    while let Some(indices) = queue.lock().map(|mut queue| queue.next()).ok().flatten() {
-                        for index in indices {
-                            let (id, check) = &planned[index];
-                            if sender.send((index, self.check(id, check))).is_err() {
-                                return;
-                            }
-                        }
-                    }
-                });
-            }
+            self.spawn_checks(scope, &planned, &unstopped, &sender);
             drop(sender);
             // Policy: the outcomes are told in the order planned, each as soon as those before it are.
             let mut done = BTreeMap::new();

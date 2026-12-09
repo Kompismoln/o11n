@@ -1,6 +1,7 @@
 mod acting;
 mod allotments;
 mod builder;
+mod dashboard;
 mod deploy;
 mod dns;
 mod drive;
@@ -92,6 +93,13 @@ enum Command {
         /// Only the checks that fail.
         #[arg(long, conflicts_with = "list")]
         failed: bool,
+    },
+    /// status and reach of the groups, all of them by default, side by side on a screen that follows them as they tell:
+    /// what fails first, then what runs, is skipped and is ok, and until this run has told, dimmed, what the last one
+    /// did. q quits, and leaves what failed on the terminal.
+    Dashboard {
+        #[arg(default_value = "*")]
+        groups: Vec<String>,
     },
     /// What reached each host of the groups from outside, all of them by default, since the span given, as the logs
     /// service's summary has it: the hosts without the service are left out.
@@ -659,6 +667,7 @@ fn act(org: &Org, command: Command) -> Result<(), Error> {
         Command::Wireguard { host, vpn } => print!("{}", org.wireguard(&host, &vpn)?),
         Command::State(command) => state(org, command)?,
         Command::Status { groups, list, failed } => org.status(&groups, list, failed)?,
+        Command::Dashboard { groups } => org.dashboard(&groups)?,
         Command::Logs { groups, since } => org.logs(&groups, &since)?,
         Command::Reach { groups, speed, failed } => org.reach(&groups, speed, failed)?,
         Command::Torrent { host, action } => org.torrent(host.as_deref(), &action)?,
