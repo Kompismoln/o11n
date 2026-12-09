@@ -1377,13 +1377,13 @@ dashboard() {
 
   dashboard host-testhost
   fails "failed"
-  [[ $output == *"host-testhost reach internet ipv4: 12.0 ms"* ]]
+  [[ $output == *"host-testhost reach internet ipv4  "*"12.0 ms"* ]]
   [[ $output == *$'\n'"host-testhost reach testhost wg1 fail: no answer from fd00::1"* ]]
   grep -q '"host-testhost reach testhost wg1":{"state":"fail","why":"no answer from fd00::1"' "$XDG_CACHE_HOME"/o11n/dashboard-*.json
 
   rm "$BATS_TEST_TMPDIR/reach-unanswered"
   dashboard host-testhost
-  [[ $output == *"host-testhost reach testhost wg1: 0.812 ms"* ]]
+  [[ $output == *"host-testhost reach testhost wg1  "*"0.812 ms"* ]]
   [[ $output != *$'\n'"host-testhost reach testhost wg1 fail"* ]]
   grep -q '"host-testhost reach testhost wg1":{"state":"ok"' "$XDG_CACHE_HOME"/o11n/dashboard-*.json
 

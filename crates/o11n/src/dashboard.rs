@@ -4,7 +4,7 @@ use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -57,6 +57,8 @@ enum Key {
 }
 
 const REACH: usize = 10_000;
+
+const AGE: usize = 4;
 
 fn now() -> u64 {
     SystemTime::now()
@@ -162,7 +164,7 @@ impl Board {
         !self.rows.iter().any(Row::running)
     }
 
-    fn header(&self, elapsed: Duration) -> String {
+    fn header(&self) -> String {
         let running = self.rows.iter().filter(|row| row.running()).count();
         let mut header = format!(
             "{} fail  {} skip  {} ok  ",
@@ -171,19 +173,29 @@ impl Board {
             self.count(State::Ok)
         );
         if running == 0 {
-            let _ = write!(header, "· done in {}s", elapsed.as_secs());
+            header += "· done";
         } else {
-            let _ = write!(header, "{running} running · {}s", elapsed.as_secs());
+            let _ = write!(header, "{running} running");
         }
         if self.rows.iter().any(|row| row.stale) {
-            header += " · dim: as the last run had it";
+            header += " · dim, with its age: the last run's, until this one tells";
         }
         header + " · q quits"
     }
 
+    // Policy: a key longer than its column, at most two fifths of the width, is cut, so that the why has the rest.
     fn lines(&self, width: usize, at: u64) -> Vec<String> {
+        let rows = self.sorted();
+        let keys = rows
+            .iter()
+            .map(|row| row.key.chars().count())
+            .max()
+            .unwrap_or(0)
+            .min(width * 2 / 5);
+        let indent = 4 + 1 + AGE + 1 + keys + 2;
+        let cut = |text: &str, room: usize| -> String { text.chars().take(room).collect() };
         let mut lines = Vec::new();
-        for row in self.sorted() {
+        for row in rows {
             let (word, color) = match row.state {
                 None => ("..", 36),
                 Some(State::Fail) => ("fail", 31),
@@ -191,31 +203,32 @@ impl Board {
                 Some(State::Ok) => ("ok", 32),
             };
             let dim = if row.stale { "2;" } else { "" };
+            let age = if row.stale {
+                ago(at.saturating_sub(row.at))
+            } else {
+                String::new()
+            };
+            let key = cut(&row.key, keys);
             let mut said = row.why.lines();
-            let mut text = row.key.clone();
-            if let Some(first) = said.next() {
-                let _ = write!(text, ": {first}");
-            }
-            if row.stale {
-                let _ = write!(text, " ({} ago)", ago(at.saturating_sub(row.at)));
-            }
-            let text: String = text.chars().take(width.saturating_sub(5)).collect();
-            lines.push(format!("\x1b[{dim}{color}m{word:<4}\x1b[0;{dim}39m {text}\x1b[0m"));
+            let why = cut(said.next().unwrap_or_default(), width.saturating_sub(indent));
+            lines.push(format!(
+                "\x1b[{dim}{color}m{word:<4}\x1b[0;{dim}39m {age:>AGE$} {key:<keys$}  {why}\x1b[0m"
+            ));
             if row.state == Some(State::Fail) {
                 for more in said {
-                    let more: String = more.chars().take(width.saturating_sub(7)).collect();
-                    lines.push(format!("\x1b[{dim}39m       {more}\x1b[0m"));
+                    let more = cut(more, width.saturating_sub(indent));
+                    lines.push(format!("\x1b[{dim}39m{:indent$}{more}\x1b[0m", ""));
                 }
             }
         }
         lines
     }
 
-    fn frame(&mut self, (width, height): (usize, usize), elapsed: Duration) -> String {
+    fn frame(&mut self, (width, height): (usize, usize)) -> String {
         let lines = self.lines(width, now());
         let room = height.saturating_sub(1).max(1);
         self.top = self.top.min(lines.len().saturating_sub(room));
-        let header: String = self.header(elapsed).chars().take(width).collect();
+        let header: String = self.header().chars().take(width).collect();
         let mut frame = format!("\x1b[H\x1b[1m{header}\x1b[0m\x1b[K");
         for line in lines.iter().skip(self.top).take(room) {
             let _ = write!(frame, "\r\n{line}\x1b[K");
@@ -412,7 +425,6 @@ impl Org {
         std::thread::spawn(move || keys(&key_sender));
         let (check_sender, check_receiver) = mpsc::channel();
         let (reach_sender, reach_receiver) = mpsc::channel();
-        let started = Instant::now();
         let mut reached = Vec::new();
         let mut quit_early = false;
         let terminal = Terminal::enter()?;
@@ -448,7 +460,7 @@ impl Org {
                     board.reached(index, host, self.told(host, said));
                     reached.push(host.clone());
                 }
-                let frame = board.frame(size, started.elapsed());
+                let frame = board.frame(size);
                 if frame != shown {
                     Terminal::write(&frame);
                     shown = frame;
@@ -531,16 +543,16 @@ mod tests {
             board
                 .lines(200, now())
                 .iter()
-                .map(|line| plain(line))
+                .map(|line| plain(line).trim_end().to_owned())
                 .collect::<Vec<_>>()
         };
         assert_eq!(
             shown(&board),
             [
-                "fail host-alpha version: runs another tree (2m ago)",
-                "..   host-alpha ssh-key",
-                "..   host-beta reach",
-                "ok   host-alpha reach beta wg0: 0.8 ms (2m ago)",
+                "fail   2m host-alpha version         runs another tree",
+                "..        host-alpha ssh-key",
+                "..        host-beta reach",
+                "ok     2m host-alpha reach beta wg0  0.8 ms",
             ]
         );
         board.checked(0, Outcome::Fail("no answer\nfrom alpha".to_owned()));
@@ -557,16 +569,18 @@ mod tests {
         assert_eq!(
             shown(&board),
             [
-                "fail host-alpha ssh-key: no answer",
-                "       from alpha",
-                "..   host-beta reach",
-                "ok   host-alpha version",
-                "ok   host-alpha reach internet ipv4: 12.0 ms",
+                "fail      host-alpha ssh-key              no answer",
+                "                                          from alpha",
+                "..        host-beta reach",
+                "ok        host-alpha version",
+                "ok        host-alpha reach internet ipv4  12.0 ms",
             ]
         );
-        assert!(!board.done());
-        assert!(
-            plain(&board.frame((40, 3), Duration::from_secs(4))).starts_with("1 fail  0 skip  2 ok  1 running · 4s")
+        assert_eq!(
+            plain(&board.lines(40, now())[0]),
+            "fail      host-alpha ssh-k  no answer"
         );
+        assert!(!board.done());
+        assert!(plain(&board.frame((80, 3))).starts_with("1 fail  0 skip  2 ok  1 running · q quits"));
     }
 }
