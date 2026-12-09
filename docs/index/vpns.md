@@ -8,9 +8,17 @@ place in that.
 
 ### `vpn.<name>.address`
 
+<<<<<<< signed
+`org/vpn.nix` · string matching the pattern ^[0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}::/(64|128)$
+=======
 `org/vpn.nix` · ipv6 subnet, as RFC 5952 writes it, /64 or /128
+>>>>>>> @stamp
 
+<<<<<<< signed
+Default: `"${prefix}::/${toString prefixLength}"`
+=======
 Default: `<prefix>::/<prefixLength>`, as RFC 5952 writes it
+>>>>>>> @stamp
 
 ipv6 vpn address
 
@@ -24,9 +32,17 @@ ipv4 vpn address
 
 ### `vpn.<name>.addressWithBrackets`
 
+<<<<<<< signed
+`org/vpn.nix` · string matching the pattern ^[[][0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}::[]]/(64|128)$
+=======
 `org/vpn.nix` · ipv6 subnet in square brackets, as RFC 5952 writes it, /64 or /128
+>>>>>>> @stamp
 
+<<<<<<< signed
+Default: `"[${prefix}::]/${toString prefixLength}"`
+=======
 Default: `[<prefix>::]/<prefixLength>`, as RFC 5952 writes it
+>>>>>>> @stamp
 
 ipv6 vpn address enclosed in square brackets
 

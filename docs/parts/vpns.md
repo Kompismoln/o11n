@@ -2,8 +2,12 @@
 
 A vpn is a WireGuard network of the hosts whose `vpns` have it, `vpn.<name>` in `org.toml` (`org/vpn.nix`), each host on
 it at `<prefix>::<host id>` and `<prefix4>.<host id>`, and its `topology` says how they peer
+<<<<<<< signed
+(`nixos/org/wireguard.nix`).
+=======
 (`nixos/org/wireguard.nix`). o11n writes each IPv6 address it derives, on a vpn or on loopback, as RFC 5952 does, as
 `ip`, the logs and ssh's `known_hosts` have it (`lib/ipv6.nix`): `fd12:3456:7890::1`, not `fd12:3456:7890:0000::0001`.
+>>>>>>> @stamp
 
 ## Hub
 
