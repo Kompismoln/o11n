@@ -6,6 +6,8 @@
   ...
 }:
 let
+  ipv6 = import ../lib/ipv6.nix { inherit lib; };
+
   hosts = lib.filter (host: lib.elem config.name host.vpns) (lib.attrValues context.org.host);
 
   mesh = config.topology == "mesh";
@@ -63,15 +65,15 @@ in
     address = lib.mkOption {
       description = "ipv6 vpn address";
       type = context.types.subnetCidr6;
-      default = "${config.prefix}::/${toString config.prefixLength}";
-      defaultText = lib.literalExpression ''"''${prefix}::/''${toString prefixLength}"'';
+      default = "${ipv6.canonical "${config.prefix}::"}/${toString config.prefixLength}";
+      defaultText = lib.literalMD "`<prefix>::/<prefixLength>`, as RFC 5952 writes it";
     };
     addressWithBrackets = lib.mkOption {
       description = "ipv6 vpn address enclosed in square brackets";
       type = context.types.subnetCidrBracketed6;
       readOnly = true;
-      default = "[${config.prefix}::]/${toString config.prefixLength}";
-      defaultText = lib.literalExpression ''"[''${prefix}::]/''${toString prefixLength}"'';
+      default = "[${ipv6.canonical "${config.prefix}::"}]/${toString config.prefixLength}";
+      defaultText = lib.literalMD "`[<prefix>::]/<prefixLength>`, as RFC 5952 writes it";
     };
     prefix = lib.mkOption {
       description = "ipv6 prefix for peers in vpn";
@@ -187,7 +189,7 @@ in
               value = {
                 id = host.handle;
                 host = host.name;
-                address = "${config.prefix}::${host.ids.hex4}";
+                address = ipv6.canonical "${config.prefix}::${host.ids.hex4}";
                 address4 = "${config.prefix4}.${host.ids.str}";
                 fqdn = "${host.name}.${config.namespace}";
                 inherit (config) key;
@@ -208,7 +210,7 @@ in
                   value = {
                     id = service.handle;
                     host = host.name;
-                    address = "${config.prefix}:ffff:${host.ids.hex4}:${toString service.principal.uid}:${service.ids.hex4}";
+                    address = ipv6.canonical "${config.prefix}:ffff:${host.ids.hex4}:${toString service.principal.uid}:${service.ids.hex4}";
                     address4 = null;
                     fqdn = "${service.name}-${host.name}.${config.namespace}";
                     key = null;
@@ -228,7 +230,7 @@ in
                   value = {
                     id = "${service.handle}-${member.name}";
                     host = host.name;
-                    address = "${config.prefix}:${member.suffix}";
+                    address = ipv6.canonical "${config.prefix}:${member.suffix}";
                     address4 = null;
                     fqdn = "${member.name}.${config.namespace}";
                     aliases = map (alias: "${alias}.${config.namespace}") member.aliases;

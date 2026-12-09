@@ -5,6 +5,9 @@
   entity,
   ...
 }:
+let
+  ipv6 = import ../lib/ipv6.nix { inherit lib; };
+in
 {
   options = {
     uid = lib.mkOption {
@@ -120,8 +123,8 @@
     };
     bindAddress = lib.mkOption {
       description = "unique ipv6 loopback address for entity to bind to";
-      default = "${context.org.loPrefix}::${toString config.uid}:${entity.ids.hex4}";
-      defaultText = lib.literalExpression ''"''${org.loPrefix}::''${toString uid}:''${ids.hex4}"'';
+      default = ipv6.canonical "${context.org.loPrefix}::${toString config.uid}:${entity.ids.hex4}";
+      defaultText = lib.literalMD "`<org.loPrefix>::<uid>:<ids.hex4>`, as RFC 5952 writes it";
       type = context.types.host6;
     };
   };

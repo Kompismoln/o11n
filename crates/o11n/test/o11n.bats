@@ -389,13 +389,13 @@ setup() {
   diff - "$BATS_TEST_TMPDIR/wg0.conf" <<EOF
 [Interface]
 PrivateKey = $(o11n secret show host-ipsum wg0-key 2>/dev/null)
-Address = fd12:3456:7890:0000::0003/64, 10.0.0.3/24
-DNS = fd12:3456:7890:0000::0001, 10.0.0.1
+Address = fd12:3456:7890::3/64, 10.0.0.3/24
+DNS = fd12:3456:7890::1, 10.0.0.1
 
 # testhost
 [Peer]
 PublicKey = $(cat public-keys/host-testhost-wg0-key.pub)
-AllowedIPs = fd12:3456:7890:0000::/64, 10.0.0.0/24
+AllowedIPs = fd12:3456:7890::/64, 10.0.0.0/24
 Endpoint = stationary.kompismoln.se:51820
 PersistentKeepalive = 25
 EOF

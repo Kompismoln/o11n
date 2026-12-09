@@ -5,6 +5,8 @@
   ...
 }:
 let
+  ipv6 = import ../../lib/ipv6.nix { inherit lib; };
+
   service = context.org.service.vllm;
   library = context.org.service.vllm.library;
 
@@ -62,8 +64,8 @@ let
           description = "the loopback address the server binds to";
           type = lib.types.str;
           readOnly = true;
-          default = "${context.org.loPrefix}:${suffix "ffff" config.serves}";
-          defaultText = lib.literalMD "`<loPrefix>:ffff:<entry id>:<uid>:<id>`, of its entry's `id` and the service's";
+          default = ipv6.canonical "${context.org.loPrefix}:${suffix "ffff" config.serves}";
+          defaultText = lib.literalMD "`<loPrefix>:ffff:<entry id>:<uid>:<id>`, of its entry's `id` and the service's, as RFC 5952 writes it";
         };
       };
     };

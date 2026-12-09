@@ -4,6 +4,9 @@
   context,
   ...
 }:
+let
+  ipv6 = import ../lib/ipv6.nix { inherit lib; };
+in
 {
   imports = [ ./export.nix ];
 
@@ -81,8 +84,8 @@
     loCidr = lib.mkOption {
       description = "CIDR route of loPrefix";
       type = context.types.subnetCidr6;
-      default = "${config.loPrefix}::/${toString config.prefixLength}";
-      defaultText = lib.literalExpression ''"''${loPrefix}::/''${toString prefixLength}"'';
+      default = "${ipv6.canonical "${config.loPrefix}::"}/${toString config.prefixLength}";
+      defaultText = lib.literalMD "`<loPrefix>::/<prefixLength>`, as RFC 5952 writes it";
     };
     build-hosts = lib.mkOption {
       description = "list of designated build hosts";
