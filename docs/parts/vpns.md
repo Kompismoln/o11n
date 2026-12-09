@@ -2,12 +2,8 @@
 
 A vpn is a WireGuard network of the hosts whose `vpns` have it, `vpn.<name>` in `org.toml` (`org/vpn.nix`), each host on
 it at `<prefix>::<host id>` and `<prefix4>.<host id>`, and its `topology` says how they peer
-<<<<<<< signed
-(`nixos/org/wireguard.nix`).
-=======
 (`nixos/org/wireguard.nix`). o11n writes each IPv6 address it derives, on a vpn or on loopback, as RFC 5952 does, as
 `ip`, the logs and ssh's `known_hosts` have it (`lib/ipv6.nix`): `fd12:3456:7890::1`, not `fd12:3456:7890:0000::0001`.
->>>>>>> @stamp
 
 ## Hub
 
@@ -113,18 +109,12 @@ its `vpns`.
 - A host substitutes from each host with the nix-serve service at each of its `routes` to it, the first at priority 50,
   the next at 51 and so on, so that nix goes on to the next where one doesn't connect (`nixos/org/nix.nix`).
 - A host's nix-daemon hands its builds to each of its `builders`, at the first of its `routes` to it, as nix-push, a
-<<<<<<< signed
-  trusted user there whose forced command is the store's serve protocol, with the key every host decrypts, and knows the
-  builder's host key at each of those routes; the builder fetches what it can from its own substituters
-  (`nixos/org/nix.nix`).
-=======
   trusted user there whose forced command is the store's serve protocol, with the key every host decrypts; the builder
   fetches what it can from its own substituters (`nixos/org/nix.nix`). A builder whose host key the org hasn't pulled
   fails evaluation.
 - A host knows each host by the ssh-key the org has the public key of, at the names `o11n` dials it at, its `fqdns` and
   its name in each of the org's `namespaces`, and at its addresses on its vpns, in `/etc/ssh/ssh_known_hosts`; one the
   org has no key of yet, it doesn't know at all (`nixos/org/ssh.nix`).
->>>>>>> @stamp
 - `o11n` dials a host at its `fqdns`, its names on the vpns it's the gateway of, on a mesh, then on another's hub, then
   at its name in each of the org's `namespaces`, and takes the first that answers (`crates/o11n/src/route.rs`);
   `O11N_ROUTES` pins a host to an address instead.
