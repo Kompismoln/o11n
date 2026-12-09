@@ -1,8 +1,7 @@
-# nixos/org/ssh.nix
 { lib, org, ... }:
 let
-  # Policy: a host is known by the ssh-key the org has the public key of, at each name o11n dials it at, as o11n knows
-  # it, and at its addresses on its vpns; one whose key the org has yet to pull is not known at all.
+  # Policy: a host is known at the names o11n dials it at (crates/o11n/src/route.rs); one whose key the org hasn't
+  # pulled, at none, so that a host not yet installed doesn't fail the others' evaluation.
   known = lib.filter (peer: builtins.pathExists peer.publicKeys.ssh-key) (lib.attrValues org.host);
 in
 {

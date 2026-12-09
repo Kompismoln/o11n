@@ -229,7 +229,7 @@ in
   };
 
   # Policy: each host knows each host's key at its name on each vpn and in each namespace, and at its addresses on each
-  # vpn, as ssh writes them.
+  # vpn.
   test_known_hosts = {
     expr = onHosts (
       config:
