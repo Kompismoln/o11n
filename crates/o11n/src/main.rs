@@ -95,8 +95,9 @@ enum Command {
         failed: bool,
     },
     /// status and reach of the groups, all of them by default, side by side on a screen that follows them as they tell:
-    /// what fails first, then what runs, is skipped and is ok, and until this run has told, dimmed, what the last one
-    /// did. q quits, and leaves what failed on the terminal.
+    /// what fails first, then what runs, is skipped and is ok, and until a row tells, dimmed, what it last told. j/k move
+    /// a highlight, / searches and n/N find the next and previous, enter reruns its row, r reruns all, and q quits, and
+    /// leaves what failed on the terminal.
     Dashboard {
         #[arg(default_value = "*")]
         groups: Vec<String>,

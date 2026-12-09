@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::Scope;
 
@@ -938,13 +938,14 @@ impl Org {
     }
 
     // Policy: an entity's checks run in order, one after another, so that a host's share a connection, and the entities
-    // side by side; once stopped, a worker starts no other.
+    // side by side; a worker starts none once runs is past its ticket.
     pub fn spawn_checks<'scope>(
         &'scope self,
         scope: &'scope Scope<'scope, '_>,
         planned: &'scope [(String, Check)],
-        stop: &'scope AtomicBool,
-        sender: &mpsc::Sender<(usize, Outcome)>,
+        ticket: u64,
+        runs: &'scope AtomicU64,
+        sender: &mpsc::Sender<(u64, usize, Outcome)>,
     ) {
         let mut entities: Vec<Vec<usize>> = Vec::new();
         for (index, (id, _)) in planned.iter().enumerate() {
@@ -960,11 +961,11 @@ impl Org {
             scope.spawn(move || {
                 while let Some(indices) = queue.lock().map(|mut queue| queue.next()).ok().flatten() {
                     for index in indices {
-                        if stop.load(Ordering::Relaxed) {
+                        if runs.load(Ordering::Relaxed) != ticket {
                             return;
                         }
                         let (id, check) = &planned[index];
-                        if sender.send((index, self.check(id, check))).is_err() {
+                        if sender.send((ticket, index, self.check(id, check))).is_err() {
                             return;
                         }
                     }
@@ -986,14 +987,14 @@ impl Org {
         ssh::share()?;
         let (sender, receiver) = mpsc::channel();
         let mut failed = 0;
-        let unstopped = AtomicBool::new(false);
+        let runs = AtomicU64::new(0);
         std::thread::scope(|scope| {
-            self.spawn_checks(scope, &planned, &unstopped, &sender);
+            self.spawn_checks(scope, &planned, 0, &runs, &sender);
             drop(sender);
             // Policy: the outcomes are told in the order planned, each as soon as those before it are.
             let mut done = BTreeMap::new();
             let mut next = 0;
-            for (index, outcome) in receiver {
+            for (_, index, outcome) in receiver {
                 done.insert(index, outcome);
                 while let Some(outcome) = done.remove(&next) {
                     let (id, check) = &planned[next];

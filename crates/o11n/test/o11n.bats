@@ -1352,21 +1352,53 @@ test_luks_key_2="luks2-roGxnLozh/+wBGot"
 }
 
 # Dependency: script gives o11n dashboard the terminal it draws on, and passes it the keys.
-dashboard() {
-  local screen=$BATS_TEST_TMPDIR/screen keys=$BATS_TEST_TMPDIR/keys tries=0 typing
+dashboard-start() {
+  screen=$BATS_TEST_TMPDIR/screen
+  local keys=$BATS_TEST_TMPDIR/keys
   rm -f "$screen" "$keys"
   mkfifo "$keys"
   script -qfec "stty rows 200 cols 300; o11n dashboard $*" "$screen" <"$keys" >/dev/null &
+  dashboard=$!
   exec {typing}>"$keys"
-  until grep -q "done in" "$screen" 2>/dev/null || ((++tries > 300)); do sleep 0.1; done
+  told=0
+  dashboard-done-again
+}
+
+dashboard-done-again() {
+  local tries=0 seen
+  until seen=$(grep -ao "· done ·" "$screen" | wc -l) && ((seen > told)); do
+    ((++tries < 300)) || return 1
+    sleep 0.1
+  done
+  told=$seen
+}
+
+dashboard-press() {
+  printf '%s' "$1" >&"$typing"
+  dashboard-done-again
+}
+
+# Fact: script records each frame the board draws, from its \e[H on, its rows split by \r\n.
+dashboard-shown() {
+  local frame
+  frame=$(tr '\n' ' ' <"$screen" | sed 's/\x1b\[H/\n\x1b[H/g' | tail -1 | tr '\r' '\n')
+  shown=$(uncolored <<<"$frame")
+  highlighted=$(grep -a $'\e\\[0;7;' <<<"$frame" | head -1 | uncolored)
+}
+
+uncolored() {
+  sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g'
+}
+
+dashboard-quit() {
   printf q >&"$typing"
   exec {typing}>&-
   status=0
-  wait $! || status=$?
-  output=$(cat "$screen")
+  wait "$dashboard" || status=$?
+  output=$(uncolored <"$screen")
 }
 
-@test "dashboard shows status and reach on a screen, keeps what they told for the next, and leaves what failed once quit" {
+@test "dashboard shows status and reach on a screen, finds a row, reruns the row it's on or all, keeps what they told for the next, and leaves what failed once quit" {
   mock-host testhost
   o11n host pull-ssh-key host-testhost
   o11n identity create service-reach
@@ -1375,16 +1407,40 @@ dashboard() {
   echo "fd00::1" >"$BATS_TEST_TMPDIR/reach-unanswered"
   export XDG_CACHE_HOME=$BATS_TEST_TMPDIR/cache
 
-  dashboard host-testhost
+  dashboard-start host-testhost
+  dashboard-quit
   fails "failed"
   [[ $output == *"host-testhost reach internet ipv4  "*"12.0 ms"* ]]
-  [[ $output == *$'\n'"host-testhost reach testhost wg1 fail: no answer from fd00::1"* ]]
+  [[ $output == *"host-testhost identity fail: there's no identity"* ]]
+  [[ $output == *"host-testhost reach testhost wg1 fail: no answer from fd00::1"* ]]
   grep -q '"host-testhost reach testhost wg1":{"state":"fail","why":"no answer from fd00::1"' "$XDG_CACHE_HOME"/o11n/dashboard-*.json
 
+  dashboard-start host-testhost
+  o11n identity create host-testhost
+  dashboard-press $'\r'
+  dashboard-shown
+  [[ $highlighted == *"ok        host-testhost identity "* ]]
+  [[ $shown == *"fail      host-testhost public-key age-key "* ]]
+  [[ $shown == *"fail      host-testhost reach testhost wg1  "* ]]
+
   rm "$BATS_TEST_TMPDIR/reach-unanswered"
-  dashboard host-testhost
+  dashboard-press $'/wg1\r'
+  dashboard-shown
+  [[ $highlighted == *"fail      host-testhost public-key wg1-key "* ]]
+  dashboard-press n
+  dashboard-shown
+  [[ $highlighted == *"fail      host-testhost reach testhost wg1 "*"no answer from fd00::1"* ]]
+  dashboard-press $'\r'
+  dashboard-shown
+  [[ $highlighted == *"ok        host-testhost reach testhost wg1 "*"0.812 ms"* ]]
+  [[ $shown == *"fail      host-testhost public-key age-key "* ]]
+  dashboard-press r
+  dashboard-quit
+  [[ $output == *"host-testhost identity  "* ]]
+  [[ $output != *"host-testhost identity fail"* ]]
+  [[ $output != *"host-testhost public-key age-key fail"* ]]
   [[ $output == *"host-testhost reach testhost wg1  "*"0.812 ms"* ]]
-  [[ $output != *$'\n'"host-testhost reach testhost wg1 fail"* ]]
+  [[ $output != *"host-testhost reach testhost wg1 fail"* ]]
   grep -q '"host-testhost reach testhost wg1":{"state":"ok"' "$XDG_CACHE_HOME"/o11n/dashboard-*.json
 
   run o11n dashboard
