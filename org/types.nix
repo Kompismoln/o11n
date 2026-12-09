@@ -1,5 +1,7 @@
 lib: context:
 let
+  ipv6 = import ../lib/ipv6.nix { inherit lib; };
+
   ipRegexes = rec {
     octet = "[0-9]{1,3}";
 
@@ -21,17 +23,12 @@ let
     subnetPrefix6 = "${globalPrefix6}:${hextet}";
     subnetPrefix4 = "${globalPrefix4}.${octet}";
 
-    subnetCidr6 = "${subnetPrefix6}::/${prefixLength6}";
     subnetCidr4 = "${subnetPrefix4}.0/${prefixLength4}";
 
-    host6 = "${subnetPrefix6}:(:${hextet}){1,3}";
     host4 = "${subnetPrefix4}.${octet}";
 
-    hostCidr6 = "${host6}/${prefixLength6}";
     hostCidr4 = "${host4}/${prefixLength4}";
 
-    subnetCidrBracketed6 = "[[]${subnetPrefix6}::[]]/${prefixLength6}";
-    hostCidrBracketed6 = "[[]${host6}[]]/${prefixLength6}";
   };
 
   entities = lib.genAttrs (lib.attrNames context.classes) (class: {
@@ -126,6 +123,9 @@ entities
 }
 // ip
 // {
+  host6 = ipv6.types.host;
+  subnetCidr6 = ipv6.types.subnet;
+  subnetCidrBracketed6 = ipv6.types.subnetBracketed;
   class = with lib.types; enum (lib.attrNames context.classes);
   flake = lib.types.lazyAttrsOf lib.types.anything;
 

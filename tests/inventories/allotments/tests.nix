@@ -150,7 +150,7 @@ in
         user = "alice";
         group = "alice";
         secret = "/run/secrets/syncthing-user-alice.zhost";
-        listen = [ "tcp://[fd12:3456:7890:0000::0001]:23000" ];
+        listen = [ "tcp://[fd12:3456:7890::1]:23000" ];
         self = {
           id = deviceId "zhost";
           name = "zhost";
@@ -184,7 +184,7 @@ in
           {
             id = deviceId "zhost";
             name = "zhost";
-            addresses = [ "tcp://[fd12:3456:7890:0000::0001]:23000" ];
+            addresses = [ "tcp://[fd12:3456:7890::1]:23000" ];
           }
         ];
         after = [ ];
@@ -217,10 +217,10 @@ in
       )
     ) outputs.org.allotment."user-alice@zhost".logins;
     expected.app-cloud.laptop = {
-      address = "fd12:3456:7890:0000::0001";
+      address = "fd12:3456:7890::1";
       address4 = "10.0.0.1";
       from = [
-        "fd12:3456:7890:0000::0002/128"
+        "fd12:3456:7890::2/128"
         "10.0.0.2/32"
       ];
       login = "alice";
@@ -255,7 +255,7 @@ in
         User = "alice";
         keys = [
           [
-            "fd12:3456:7890:0000::0002/128,10.0.0.2/32"
+            "fd12:3456:7890::2/128,10.0.0.2/32"
             "user-alice.zhost"
             (lib.trim (builtins.readFile ./public-keys/app-cloud-sftp-key.pub))
           ]
@@ -465,7 +465,7 @@ in
       match =
         lib.elem
           ''
-            Match User alice Address fd12:3456:7890:0000::0002/128,10.0.0.2/32
+            Match User alice Address fd12:3456:7890::2/128,10.0.0.2/32
               ChrootDirectory /srv/allotments
               ForceCommand internal-sftp -d /user-alice
           ''
@@ -482,7 +482,7 @@ in
     };
     expected = {
       keys = [
-        ''from="fd12:3456:7890:0000::0002/128,10.0.0.2/32",restrict ${lib.trim (builtins.readFile ./public-keys/app-cloud-sftp-key.pub)}''
+        ''from="fd12:3456:7890::2/128,10.0.0.2/32",restrict ${lib.trim (builtins.readFile ./public-keys/app-cloud-sftp-key.pub)}''
       ];
       match = true;
       failing = [ ];

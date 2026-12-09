@@ -647,9 +647,9 @@ list of interface names for vpns
 
 ### `loCidr`
 
-`org/default.nix` · string matching the pattern ^[0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}::/(64|128)$
+`org/default.nix` · ipv6 subnet, as RFC 5952 writes it, /64 or /128
 
-Default: `"${loPrefix}::/${toString prefixLength}"`
+Default: `<loPrefix>::/<prefixLength>`, as RFC 5952 writes it
 
 CIDR route of loPrefix
 
@@ -1168,10 +1168,9 @@ had by `<entity>.principal`
 
 ### `<principal>.bindAddress`
 
-`org/principal.nix` · string matching the pattern
-^[0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}:(:[0-9a-f]{1,4}){1,3}$
+`org/principal.nix` · ipv6 address, as RFC 5952 writes it
 
-Default: `"${org.loPrefix}::${toString uid}:${ids.hex4}"`
+Default: `<org.loPrefix>::<uid>:<ids.hex4>`, as RFC 5952 writes it
 
 unique ipv6 loopback address for entity to bind to
 

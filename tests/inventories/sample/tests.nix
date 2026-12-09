@@ -47,9 +47,9 @@ in
         {
           PublicKey = builtins.readFile ./public-keys/host-web-wg0-key.pub;
           AllowedIPs = [
-            "fd12:3456:7890:0000::0002/128"
+            "fd12:3456:7890::2/128"
             "10.0.0.2/32"
-            "fd12:3456:7890:0000:ffff:0002:2011:000b/128"
+            "fd12:3456:7890:0:ffff:2:2011:b/128"
           ];
           PersistentKeepalive = 25;
         }
@@ -58,7 +58,7 @@ in
         {
           PublicKey = builtins.readFile ./public-keys/host-gw-wg0-key.pub;
           AllowedIPs = [
-            "fd12:3456:7890:0000::/64"
+            "fd12:3456:7890::/64"
             "10.0.0.0/24"
           ];
           Endpoint = "gw.example.com:51820";
@@ -72,11 +72,11 @@ in
     expr = onHosts (config: config.systemd.network.networks."30-wg0".address);
     expected = {
       gw = [
-        "fd12:3456:7890:0000::0001/64"
+        "fd12:3456:7890::1/64"
         "10.0.0.1/24"
       ];
       web = [
-        "fd12:3456:7890:0000::0002/64"
+        "fd12:3456:7890::2/64"
         "10.0.0.2/24"
       ];
     };
@@ -112,11 +112,11 @@ in
       lib.splitString "\n" gw.config.services.kresd.extraConfig
     );
     expected = [
-      "hints['gw.sample'] = 'fd12:3456:7890:0000::0001'"
+      "hints['gw.sample'] = 'fd12:3456:7890::1'"
       "hints['gw.sample'] = '10.0.0.1'"
-      "hints['web.sample'] = 'fd12:3456:7890:0000::0002'"
+      "hints['web.sample'] = 'fd12:3456:7890::2'"
       "hints['web.sample'] = '10.0.0.2'"
-      "hints['archive-web.sample'] = 'fd12:3456:7890:0000:ffff:0002:2011:000b'"
+      "hints['archive-web.sample'] = 'fd12:3456:7890:0:ffff:2:2011:b'"
     ];
   };
 
@@ -503,14 +503,14 @@ in
     );
     expected = {
       gw = {
-        relay = [ "[fd12:3456:7890:ffff::2010:000a]:7337" ];
+        relay = [ "[fd12:3456:7890:ffff::2010:a]:7337" ];
         relayRestartsWith = [ "nix-remote-tunnel.service" ];
         relayUser = "nix-remote";
         trusted = false;
-        tunnel = "'relay+pht://[fd12:3456:7890:ffff::2010:000a]:8080/[fd12:3456:7890:ffff::2010:000a]:7337?authorizePath=/nix-daemon/authorize&pushPath=/nix-daemon/push&pullPath=/nix-daemon/pull'";
-        location = "http://[fd12:3456:7890:ffff::2010:000a]:8080";
-        evalLocation = "http://[fd12:3456:7890:ffff::2010:000a]:7338";
-        evaluator = [ "[fd12:3456:7890:ffff::2010:000a]:7338" ];
+        tunnel = "'relay+pht://[fd12:3456:7890:ffff::2010:a]:8080/[fd12:3456:7890:ffff::2010:a]:7337?authorizePath=/nix-daemon/authorize&pushPath=/nix-daemon/push&pullPath=/nix-daemon/pull'";
+        location = "http://[fd12:3456:7890:ffff::2010:a]:8080";
+        evalLocation = "http://[fd12:3456:7890:ffff::2010:a]:7338";
+        evaluator = [ "[fd12:3456:7890:ffff::2010:a]:7338" ];
         evaluatorUser = "nix-remote";
         orgFlake = "github:example/sample/{rev}";
         sshKey = true;
@@ -589,7 +589,7 @@ in
       gw = null;
       web = {
         proxyPass = "https://nix-remote-builder";
-        upstream = [ "[fd12:3456:7890:0000::0001]:443" ];
+        upstream = [ "[fd12:3456:7890::1]:443" ];
         host = true;
         verify = true;
         unbuffered = true;
@@ -770,7 +770,7 @@ in
         Group = "archives";
         path = "/var/lib/archives/repos";
         htpasswd = "user-admin:${builtins.readFile ./public-keys/user-admin-archive-passwd.htpasswd}";
-        listenStreams = [ "[fd12:3456:7890:0000:ffff:0002:2011:000b]:8000" ];
+        listenStreams = [ "[fd12:3456:7890:0:ffff:2:2011:b]:8000" ];
         ports = [ 8000 ];
         onGw = false;
         appendOnly = true;

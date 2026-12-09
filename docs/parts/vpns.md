@@ -2,7 +2,8 @@
 
 A vpn is a WireGuard network of the hosts whose `vpns` have it, `vpn.<name>` in `org.toml` (`org/vpn.nix`), each host on
 it at `<prefix>::<host id>` and `<prefix4>.<host id>`, and its `topology` says how they peer
-(`nixos/org/wireguard.nix`).
+(`nixos/org/wireguard.nix`). o11n writes each IPv6 address it derives, on a vpn or on loopback, as RFC 5952 does, as
+`ip`, the logs and ssh's `known_hosts` have it (`lib/ipv6.nix`): `fd12:3456:7890::1`, not `fd12:3456:7890:0000::0001`.
 
 ## Hub
 
@@ -117,9 +118,8 @@ its `vpns`.
   fetches what it can from its own substituters (`nixos/org/nix.nix`). A builder whose host key the org hasn't pulled
   fails evaluation.
 - A host knows each host by the ssh-key the org has the public key of, at the names `o11n` dials it at, its `fqdns` and
-  its name in each of the org's `namespaces`, and at its addresses on its vpns, the IPv6 one in the canonical form ssh
-  looks it up in, in `/etc/ssh/ssh_known_hosts`; one the org has no key of yet, it doesn't know at all
-  (`nixos/org/ssh.nix`).
+  its name in each of the org's `namespaces`, and at its addresses on its vpns, in `/etc/ssh/ssh_known_hosts`; one the
+  org has no key of yet, it doesn't know at all (`nixos/org/ssh.nix`).
 >>>>>>> @stamp
 - `o11n` dials a host at its `fqdns`, its names on the vpns it's the gateway of, on a mesh, then on another's hub, then
   at its name in each of the org's `namespaces`, and takes the first that answers (`crates/o11n/src/route.rs`);

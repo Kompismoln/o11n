@@ -144,39 +144,39 @@ in
           big-0123456 = {
             id = "service-vllm-big-0123456";
             host = "alpha";
-            address = "fd12:3456:7890:0001:fffe:0001:2009:0009";
+            address = "fd12:3456:7890:1:fffe:1:2009:9";
             fqdn = "big-0123456.data";
             aliases = [ "big.data" ];
           };
           small-1123456 = {
             id = "service-vllm-small-1123456";
             host = "beta";
-            address = "fd12:3456:7890:0001:fffe:0002:2009:0009";
+            address = "fd12:3456:7890:1:fffe:2:2009:9";
             fqdn = "small-1123456.data";
             aliases = [ "small.data" ];
           };
           vllm-alpha = {
             id = "service-vllm";
             host = "alpha";
-            address = "fd12:3456:7890:0001:ffff:0001:2009:0009";
+            address = "fd12:3456:7890:1:ffff:1:2009:9";
             fqdn = "vllm-alpha.data";
             aliases = [ ];
           };
           vllm-beta = {
             id = "service-vllm";
             host = "beta";
-            address = "fd12:3456:7890:0001:ffff:0002:2009:0009";
+            address = "fd12:3456:7890:1:ffff:2:2009:9";
             fqdn = "vllm-beta.data";
             aliases = [ ];
           };
         };
-        loopback = "fd12:3456:7890:ffff:ffff:0001:2009:0009";
+        loopback = "fd12:3456:7890:ffff:ffff:1:2009:9";
         hosts = {
-          "fd12:3456:7890:0001:fffe:0001:2009:0009" = [
+          "fd12:3456:7890:1:fffe:1:2009:9" = [
             "big-0123456.data"
             "big.data"
           ];
-          "fd12:3456:7890:0001:fffe:0002:2009:0009" = [
+          "fd12:3456:7890:1:fffe:2:2009:9" = [
             "small-1123456.data"
             "small.data"
           ];
@@ -247,10 +247,10 @@ in
       };
     expected = {
       alpha = [
-        "policy.add(policy.suffix(policy.STUB({'fd12:3456:7890:0001::0002', '10.0.1.2'}), {todname('data.')}))"
+        "policy.add(policy.suffix(policy.STUB({'fd12:3456:7890:1::2', '10.0.1.2'}), {todname('data.')}))"
       ];
       beta = [
-        "policy.add(policy.suffix(policy.STUB({'fd12:3456:7890:0000::0001', '10.0.0.1'}), {todname('access.')}))"
+        "policy.add(policy.suffix(policy.STUB({'fd12:3456:7890::1', '10.0.0.1'}), {todname('access.')}))"
       ];
       asIs = false;
     };
@@ -272,7 +272,7 @@ in
         {
           PublicKey = key "alpha" "wg1";
           AllowedIPs = [
-            "fd12:3456:7890:0001::0001/128"
+            "fd12:3456:7890:1::1/128"
             "10.0.1.1/32"
           ];
           Endpoint = "alpha.example.com:52101";
@@ -281,7 +281,7 @@ in
         {
           PublicKey = key "beta" "wg1";
           AllowedIPs = [
-            "fd12:3456:7890:0001::0002/128"
+            "fd12:3456:7890:1::2/128"
             "10.0.1.2/32"
           ];
           Endpoint = "beta.example.com:52102";
@@ -484,7 +484,7 @@ in
   test_mesh_routes = {
     expr = map (route: route.Destination) gamma.config.systemd.network.networks."30-wg1".routes;
     expected = [
-      "fd12:3456:7890:0001::/64"
+      "fd12:3456:7890:1::/64"
       "10.0.1.0/24"
     ];
   };
@@ -520,7 +520,7 @@ in
         routes = [
           {
             Destination = "::/0";
-            Gateway = "fd12:3456:7890:0000::0001";
+            Gateway = "fd12:3456:7890::1";
             Table = 28433;
           }
         ];
@@ -624,13 +624,13 @@ in
         names = lib.concatLists (lib.attrValues gamma.config.networking.hosts);
       in
       {
-        inherit (gamma.config.networking.hosts) "fd12:3456:7890:0001::0001";
+        inherit (gamma.config.networking.hosts) "fd12:3456:7890:1::1";
         own = lib.elem "gamma.data" names;
         unreached = lib.elem "delta.data" names;
         hub = lib.any (lib.hasSuffix ".access") names;
       };
     expected = {
-      "fd12:3456:7890:0001::0001" = [ "alpha.data" ];
+      "fd12:3456:7890:1::1" = [ "alpha.data" ];
       own = true;
       unreached = false;
       hub = false;
@@ -1178,10 +1178,10 @@ in
       };
     expected = {
       targets = lib.concatLines [
-        "alpha wg0 fd12:3456:7890:0000::0001 1"
-        "alpha wg1 fd12:3456:7890:0001::0001 1"
-        "beta wg1 fd12:3456:7890:0001::0002 1"
-        "beta wg0 fd12:3456:7890:0000::0002 1"
+        "alpha wg0 fd12:3456:7890::1 1"
+        "alpha wg1 fd12:3456:7890:1::1 1"
+        "beta wg1 fd12:3456:7890:1::2 1"
+        "beta wg0 fd12:3456:7890::2 1"
       ];
       iperf3 = {
         wg0 = true;
