@@ -1351,6 +1351,46 @@ test_luks_key_2="luks2-roGxnLozh/+wBGot"
   fails "no host of service-* has the reach service"
 }
 
+# Dependency: script gives o11n dashboard the terminal it draws on, and passes it the keys.
+dashboard() {
+  local screen=$BATS_TEST_TMPDIR/screen keys=$BATS_TEST_TMPDIR/keys tries=0 typing
+  rm -f "$screen" "$keys"
+  mkfifo "$keys"
+  script -qfec "stty rows 200 cols 300; o11n dashboard $*" "$screen" <"$keys" >/dev/null &
+  exec {typing}>"$keys"
+  until grep -q "done in" "$screen" 2>/dev/null || ((++tries > 300)); do sleep 0.1; done
+  printf q >&"$typing"
+  exec {typing}>&-
+  status=0
+  wait $! || status=$?
+  output=$(cat "$screen")
+}
+
+@test "dashboard shows status and reach on a screen, keeps what they told for the next, and leaves what failed once quit" {
+  mock-host testhost
+  o11n host pull-ssh-key host-testhost
+  o11n identity create service-reach
+  o11n secret generate service-reach ssh-key
+  printf '%s\n' "testhost wg1 fd00::1 1" >"$BATS_TEST_TMPDIR/reach-targets-testhost.local"
+  echo "fd00::1" >"$BATS_TEST_TMPDIR/reach-unanswered"
+  export XDG_CACHE_HOME=$BATS_TEST_TMPDIR/cache
+
+  dashboard host-testhost
+  fails "failed"
+  [[ $output == *"host-testhost reach internet ipv4: 12.0 ms"* ]]
+  [[ $output == *$'\n'"host-testhost reach testhost wg1 fail: no answer from fd00::1"* ]]
+  grep -q '"host-testhost reach testhost wg1":{"state":"fail","why":"no answer from fd00::1"' "$XDG_CACHE_HOME"/o11n/dashboard-*.json
+
+  rm "$BATS_TEST_TMPDIR/reach-unanswered"
+  dashboard host-testhost
+  [[ $output == *"host-testhost reach testhost wg1: 0.812 ms"* ]]
+  [[ $output != *$'\n'"host-testhost reach testhost wg1 fail"* ]]
+  grep -q '"host-testhost reach testhost wg1":{"state":"ok"' "$XDG_CACHE_HOME"/o11n/dashboard-*.json
+
+  run o11n dashboard
+  fails "o11n dashboard draws on a terminal"
+}
+
 @test "torrent adds, lists and removes the server's torrents, as the service" {
   mock-host testhost
   o11n host pull-ssh-key host-testhost

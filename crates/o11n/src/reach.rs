@@ -1,10 +1,28 @@
 use crate::Error;
+use crate::acting::Acting;
+use crate::status::State;
 use crate::store::Org;
 use crate::util::{self, run};
 
+pub struct Told {
+    pub key: String,
+    pub state: State,
+    pub why: String,
+}
+
+impl Told {
+    pub fn line(&self) -> String {
+        if self.why.is_empty() {
+            format!("{} {}", self.key, self.state.word())
+        } else {
+            format!("{} {}: {}", self.key, self.state.word(), self.why.replace('\n', "\n  "))
+        }
+    }
+}
+
 // Dependency: nixos/services/reach.sh says a line a target: its name, the network, ok or fail, the latency in ms or why,
 // and with speed the Mbit/s up and down, each `-` where it has none.
-fn line(host: &str, said: &str, unreachable_at_times: impl Fn(&str) -> bool) -> Option<(bool, String)> {
+fn line(host: &str, said: &str, unreachable_at_times: impl Fn(&str) -> bool) -> Option<Told> {
     let fields: Vec<&str> = said.split('\t').collect();
     let [target, network, state, detail, rest @ ..] = fields.as_slice() else {
         return None;
@@ -26,43 +44,77 @@ fn line(host: &str, said: &str, unreachable_at_times: impl Fn(&str) -> bool) -> 
         }
         _ => String::new(),
     };
-    let (failed, outcome) = match *state {
-        "ok" => (false, format!("ok: {detail} ms{speeds}")),
+    let (state, why) = match *state {
+        "ok" => (State::Ok, format!("{detail} ms{speeds}")),
         // Policy: a host without an endpoint, as a workstation, is expected to be out of reach at times.
         _ if *target != "internet" && unreachable_at_times(&format!("host-{target}")) => {
-            (false, format!("skip: {detail}, and {target} has no endpoint"))
+            (State::Skip, format!("{detail}, and {target} has no endpoint"))
         }
-        _ => (true, format!("fail: {detail}")),
+        _ => (State::Fail, (*detail).to_owned()),
     };
-    Some((failed, format!("{host} reach {target} {network} {outcome}")))
+    Some(Told {
+        key: format!("{host} reach {target} {network}"),
+        state,
+        why,
+    })
 }
 
 impl Org {
-    // Dependency: nixos/services/reach.nix runs the probe for the reach service's ssh-key, with latency or speed as its
-    // argument, and nothing else.
-    pub fn reach(&self, groups: &[String], speed: bool, failed_only: bool) -> Result<(), Error> {
-        let ids: Vec<String> = self
-            .export
-            .expand(groups.iter().map(String::as_str))?
-            .into_iter()
+    pub fn reaching(&self, ids: &[String]) -> Vec<String> {
+        ids.iter()
             .filter(|id| {
                 self.entity(id).is_ok_and(|entity| {
                     entity.class == "host" && entity.services.iter().any(|service| service == "reach")
                 })
             })
-            .collect();
+            .cloned()
+            .collect()
+    }
+
+    // Dependency: nixos/services/reach.nix runs the probe for the reach service's ssh-key, with latency or speed as its
+    // argument, and nothing else.
+    pub fn probe(&self, id: &str, acting: &Acting, speed: bool) -> Result<String, Error> {
+        let user = &self.entity("service-reach")?.name;
+        let mut ssh = self.pinned_ssh(id, user, acting.command("ssh"))?;
+        run(ssh.command.arg(if speed { "speed" } else { "latency" }), None)
+    }
+
+    pub fn told(&self, id: &str, said: Result<String, Error>) -> Vec<Told> {
+        match said {
+            Ok(said) => said
+                .lines()
+                .filter_map(|said| {
+                    line(id, said, |id| {
+                        self.entity(id).is_ok_and(|entity| entity.endpoint.is_none())
+                    })
+                })
+                .collect(),
+            Err(error) => {
+                let why = error.to_string();
+                let (state, why) = if self.entity(id).is_ok_and(|entity| entity.endpoint.is_none()) {
+                    (State::Skip, format!("{why}, and it has no endpoint"))
+                } else {
+                    (State::Fail, why)
+                };
+                vec![Told {
+                    key: format!("{id} reach"),
+                    state,
+                    why,
+                }]
+            }
+        }
+    }
+
+    pub fn reach(&self, groups: &[String], speed: bool, failed_only: bool) -> Result<(), Error> {
+        let ids = self.reaching(&self.export.expand(groups.iter().map(String::as_str))?);
         if ids.is_empty() {
             return Err(Error::new(format!(
                 "no host of {} has the reach service",
                 groups.join(" ")
             )));
         }
-        let user = &self.entity("service-reach")?.name;
         let acting = self.acting("service-reach")?;
-        let probe = |id: &String| -> Result<String, Error> {
-            let mut ssh = self.pinned_ssh(id, user, acting.command("ssh"))?;
-            run(ssh.command.arg(if speed { "speed" } else { "latency" }), None)
-        };
+        let probe = |id: &String| self.probe(id, &acting, speed);
         util::quiet();
         // Policy: without speed the hosts are probed side by side; with it one after another, as a host's iperf3
         // serves one test at a time and tests side by side share links.
@@ -83,35 +135,14 @@ impl Org {
         };
         let (mut failed, mut total) = (0, 0);
         for (id, said) in ids.iter().zip(said) {
-            match said {
-                Ok(said) => {
-                    for said in said.lines() {
-                        let Some((fails, line)) = line(id, said, |id| {
-                            self.entity(id).is_ok_and(|entity| entity.endpoint.is_none())
-                        }) else {
-                            continue;
-                        };
-                        total += 1;
-                        if fails {
-                            failed += 1;
-                        }
-                        if fails || !failed_only {
-                            println!("{line}");
-                        }
-                    }
+            for told in self.told(id, said) {
+                total += 1;
+                let fails = told.state == State::Fail;
+                if fails {
+                    failed += 1;
                 }
-                Err(error) => {
-                    total += 1;
-                    let entity = self.entity(id)?;
-                    let why = error.to_string().replace('\n', "\n  ");
-                    if entity.endpoint.is_none() {
-                        if !failed_only {
-                            println!("{id} reach skip: {why}, and it has no endpoint");
-                        }
-                    } else {
-                        failed += 1;
-                        println!("{id} reach fail: {why}");
-                    }
+                if fails || !failed_only {
+                    println!("{}", told.line());
                 }
             }
         }
@@ -128,6 +159,7 @@ mod tests {
 
     fn told(said: &str, endpoint: Option<&str>) -> Option<(bool, String)> {
         line("host-alice", said, |id| id == "host-bob" && endpoint.is_none())
+            .map(|told| (told.state == State::Fail, told.line()))
     }
 
     #[test]
