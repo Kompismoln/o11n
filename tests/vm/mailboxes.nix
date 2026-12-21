@@ -213,6 +213,19 @@ pkgs.testers.runNixOSTest {
               "fail2ban-client status roundcube-auth | grep -q 'Total failed:\\s*3'", timeout=30
           )
 
+      with subtest("a session that ends without a login after AUTH is counted by postfix-auth-slow, on smtp and submission"):
+          client.execute(
+              "(sleep 1; printf 'EHLO client\\r\\n'; sleep 1; printf 'AUTH PLAIN AGFsaWNlAHdyb25n\\r\\n'; sleep 1;"
+              " printf 'QUIT\\r\\n') | curl -sS --max-time 10 telnet://${fqdn}:25"
+          )
+          client.fail(
+              "curl -sS --fail --ssl-reqd --max-time 10 -u '${login alice}:wrong' --mail-from '${login alice}'"
+              " --mail-rcpt '${login alice}' -T /dev/null smtp://${fqdn}:587"
+          )
+          mx.wait_until_succeeds(
+              "fail2ban-client status postfix-auth-slow | grep -q 'Total failed:\\s*2'", timeout=30
+          )
+
       with subtest("each jail's ban reaches the firewall"):
           jails = mx.succeed("fail2ban-client status | sed -n 's/.*Jail list:\\s*//p'").replace(",", " ").split()
           assert jails, "no jails"

@@ -592,6 +592,17 @@ in
       in
       {
         postfix-sasl = login "postfix[mode=auth]";
+        # Policy: a session that ends without a login after an AUTH, which smtp refuses unread and a client can leave
+        # half-said on submission, is a try postfix-sasl doesn't see, and counts as postfix-sasl-slow does, towards a
+        # ban where passwords are tried.
+        postfix-auth-slow = {
+          filter.Definition.failregex = ''postfix/(?:[^/\[]+/)?smtpd\[\d+\]: disconnect from [^\[]*\[<ADDR>\](?::\d+)? (?:\S+=\S+ )*auth=0/\d+'';
+          settings = {
+            journalmatch = "_SYSTEMD_UNIT=postfix.service _SYSTEMD_UNIT=postfix@-.service";
+            port = "submission,imaps";
+            inherit (config.services.fail2ban.jails.postfix-sasl-slow.settings) maxretry findtime;
+          };
+        };
         dovecot = login "dovecot[mode=normal]";
         # Dependency: fail2ban's roundcube-auth filter reads Roundcube's own log, which it writes to syslog.
         roundcube-auth.settings = {

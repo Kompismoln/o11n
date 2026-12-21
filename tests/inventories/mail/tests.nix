@@ -126,7 +126,8 @@ in
   };
 
   # Policy: each jail of a password tried, the mail server's, Roundcube's, a WordPress's, a keycloak's and a mobilizon's
-  # logins, has `<jail>-slow` beside it, by its filter and on its ports, at 10 failures in a week.
+  # logins, has `<jail>-slow` beside it, by its filter and on its ports, at 10 failures in a week; postfix-auth-slow
+  # counts as they do.
   test_password_jails_slow = {
     expr = lib.mapAttrs (
       _: host:
@@ -154,6 +155,10 @@ in
         mx = {
           postfix-sasl-slow = mail "postfix[mode=auth]";
           dovecot-slow = mail "dovecot[mode=normal]";
+          postfix-auth-slow = slow {
+            journalmatch = "_SYSTEMD_UNIT=postfix.service _SYSTEMD_UNIT=postfix@-.service";
+            port = "submission,imaps";
+          };
           roundcube-auth-slow = slow {
             filter = "roundcube-auth";
             backend = "systemd";
