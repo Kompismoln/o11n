@@ -26,7 +26,8 @@ let
       security.pki.certificateFiles = [ "${tls}/ca.crt" ];
     };
 
-  # Fact: a receiver's aggregate report on domain, gzipped as most are, of mail from ip.
+  # Fact: a receiver's aggregate report on domain, gzipped as most are, of mail from ip; without a date, it's dated as
+  # the test saves it, so that the retention doesn't age it out of a run.
   report =
     name:
     {
@@ -34,7 +35,7 @@ let
       spf,
       dkim ? "pass",
       domain ? "example.com",
-      date ? "Wed, 18 Nov 2026 00:00:00 +0000",
+      date ? null,
     }:
     pkgs.runCommand "${name}.eml" { nativeBuildInputs = [ pkgs.gzip ]; } ''
       cat >report.xml <<'EOF'
@@ -52,7 +53,9 @@ let
       EOF
       gzip report.xml
       {
-        printf 'From: dmarc@receiver.test\nTo: ${login reports}\nDate: ${date}\nSubject: Report domain: ${domain} %s\n' ${name}
+        printf 'From: dmarc@receiver.test\nTo: ${login reports}\n${
+          lib.optionalString (date != null) "Date: ${date}\\n"
+        }Subject: Report domain: ${domain} %s\n' ${name}
         printf 'MIME-Version: 1.0\nContent-Type: application/gzip; name="%s.xml.gz"\nContent-Transfer-Encoding: base64\n\n' ${name}
         base64 report.xml.gz
       } >$out
@@ -243,9 +246,15 @@ pkgs.testers.runNixOSTest {
           mx.succeed("${pkgs.nftables}/bin/nft list table inet f2b-table | grep addr-set-recidive | grep -v dport | grep -q reject")
 
       with subtest("dmarc-reports archives a clean report, flags trouble and what isn't a report, prunes the old"):
+          def save(mailbox, eml):
+              mx.succeed(
+                  f"{{ grep -q '^Date:' {eml} || echo \"Date: $(date -R)\"; cat {eml}; }}"
+                  f" | doveadm save -u ${login reports} -m {mailbox}"
+              )
+
           for eml in ["${clean}", "${trouble}", "${loose}", "${hosted}", "${shared}", "${noise}"]:
-              mx.succeed(f"doveadm save -u ${login reports} -m INBOX < {eml}")
-          mx.succeed("doveadm save -u ${login reports} -m Archive < ${old}")
+              save("INBOX", eml)
+          save("Archive", "${old}")
           mx.fail("systemctl start mail-dmarc-reports.service")
           assert mails("${login reports}", "mailbox Archive subject clean") == "1"
           assert mails("${login reports}", "mailbox Archive subject hosted") == "1"
