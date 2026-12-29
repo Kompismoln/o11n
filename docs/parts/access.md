@@ -31,6 +31,7 @@ inventory.
 | 22               | `nixos/org/ssh.nix`            | keys alone                  | `sshd`, and sshd's `PerSourcePenalties`                        |
 | 2602             | `nixos/org/reverse-tunnel.nix` | a password, while it's open | `reverse-tunnel`: 5 failures, an hour                          |
 | 587, 993         | `nixos/apps/mail.nix`          | a principal's mail password | `postfix-sasl`, `dovecot`: 5 failures in an hour, 10 in a week |
+| 25, 587          | `nixos/apps/mail.nix`          | an AUTH, but no login       | `postfix-auth-slow`: 10 in a week, banned from 587 and 993     |
 | 25               | `nixos/apps/mail.nix`          | none                        | none: a ban would refuse a sender's mail                       |
 | 80, 443          | `nixos/nginx.nix`              | each app's own              | per app, below                                                 |
 | a vpn's udp port | `nixos/org/wireguard.nix`      | the peer's key              | none: wireguard answers no one without a key                   |
